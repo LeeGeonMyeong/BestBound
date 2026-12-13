@@ -115,13 +115,13 @@ namespace Beastbound.Combat
             if (skill && species.SkillEffect == SkillEffect.Heal)
             {
                 int amount = Math.Min(target.MaxHp - target.Hp, Math.Max(1, target.MaxHp * species.SkillPower / 100));
-                target.Hp += amount; AddLog($"{species.Name} heals {target.Species.Name} +{amount}");
+                target.Hp += amount; AddLog($"{species.Name} → {target.Species.Name}: 체력 {amount} 회복");
                 feedback.Add(new CombatFeedback(actor, target, FeedbackKind.Heal, amount, skill: true));
             }
             else if (skill && species.SkillEffect == SkillEffect.Shield)
             {
                 int amount = Math.Max(1, target.MaxHp * species.SkillPower / 100);
-                target.Shield = Math.Max(target.Shield, amount); AddLog($"{species.Name} shields {target.Species.Name} +{amount}");
+                target.Shield = Math.Max(target.Shield, amount); AddLog($"{species.Name} → {target.Species.Name}: 보호막 {amount} 부여");
                 feedback.Add(new CombatFeedback(actor, target, FeedbackKind.Shield, amount, skill: true));
             }
             else if (skill && species.SkillEffect == SkillEffect.GroupDamage)
@@ -154,7 +154,7 @@ namespace Beastbound.Combat
             int damage = Math.Min(target.Hp, amount - blocked);
             target.Hp -= damage;
             feedback.Add(new CombatFeedback(actor, target, FeedbackKind.Damage, damage, blocked, skill));
-            AddLog($"{actor.Species.Name} > {target.Species.Name}: {damage} DMG{(multiplier > 1f ? " ADV" : multiplier < 1f ? " RES" : "")}{(blocked > 0 ? $" ({blocked} blocked)" : "")}");
+            AddLog($"{actor.Species.Name} → {target.Species.Name}: 피해 {damage}{(multiplier > 1f ? " [상성 우위]" : multiplier < 1f ? " [상성 불리]" : "")}{(blocked > 0 ? $" (보호막 {blocked} 흡수)" : "")}");
         }
 
         private void Advance()
@@ -173,7 +173,7 @@ namespace Beastbound.Combat
                 if (next.BurnTurns > 0)
                 {
                     next.BurnTurns--; int damage = Math.Min(next.Hp, Math.Max(1, next.MaxHp / 12));
-                    next.Hp -= damage; AddLog($"{next.Species.Name}: burn {damage}");
+                    next.Hp -= damage; AddLog($"{next.Species.Name}: 화상 피해 {damage}");
                     feedback.Add(new CombatFeedback(next, next, FeedbackKind.Burn, damage));
                     CheckResult(); if (Result != BattleResult.InProgress) return;
                     if (!next.Alive) continue;

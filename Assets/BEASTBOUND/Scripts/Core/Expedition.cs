@@ -21,15 +21,15 @@ namespace Beastbound.Core
     public sealed class Expedition
     {
         public static readonly IReadOnlyList<Encounter> Encounters = Array.AsReadOnly(new[] {
-            new Encounter("Ember Hollow", "cinderback", .75f, 65),
-            new Encounter("Pearl Lagoon", "pearlwarden", .75f, 80, "tidefin"),
-            new Encounter("Moss Thicket", "mossclaw", .85f, 95, "thornhorn"),
-            new Encounter("Ash Ridge", "ashreaver", .85f, 110, "emberfang"),
-            new Encounter("Mist Sanctuary", "mistveil", .9f, 125, "tidefin"),
-            new Encounter("Bloom Glade", "bloomseer", .9f, 140, "thornhorn"),
-            new Encounter("Solar Crown", "solvyr", 1f, 180, "ashreaver"),
-            new Encounter("Abyssal Gate", "thaloryx", 1f, 200, "mistveil"),
-            new Encounter("Worldroot", "verdrax", 1f, 220, "bloomseer")
+            new Encounter("잿불 골짜기", "cinderback", .75f, 65),
+            new Encounter("진주 석호", "pearlwarden", .75f, 80, "tidefin"),
+            new Encounter("이끼 숲", "mossclaw", .85f, 95, "thornhorn"),
+            new Encounter("잿빛 산등성이", "ashreaver", .85f, 110, "emberfang"),
+            new Encounter("안개의 성역", "mistveil", .9f, 125, "tidefin"),
+            new Encounter("꽃이 피어난 숲", "bloomseer", .9f, 140, "thornhorn"),
+            new Encounter("태양의 왕관", "solvyr", 1f, 180, "ashreaver"),
+            new Encounter("심연의 문", "thaloryx", 1f, 200, "mistveil"),
+            new Encounter("세계수의 뿌리", "verdrax", 1f, 220, "bloomseer")
         });
         public PlayerRoster Roster { get; }
         public BattleSession Battle { get; private set; }

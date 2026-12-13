@@ -24,7 +24,8 @@ namespace Beastbound.UI
         private PlayerRoster roster;
         private Expedition expedition;
         private int selectedSlot, selectedRegion;
-        private string message = "Select a party slot or begin an expedition.";
+        private string message = "파티 슬롯을 선택하거나 탐험을 시작하세요.";
+        private Action pendingClick;
         private BattleAction selectedAction = BattleAction.Attack;
         private float nextEnemyAction;
         private const float EffectDuration = .72f;
@@ -49,7 +50,9 @@ namespace Beastbound.UI
         {
             roster = Load(); expedition = new Expedition(roster);
             expedition.EventRecorded += (kind, value) => Debug.Log($"BEASTBOUND EVENT {kind}: {value}");
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            font = Resources.Load<Font>("Fonts/NotoSansKR-Bold");
+            if (font == null) font = Font.CreateDynamicFontFromOSFont(new[] { "맑은 고딕", "Malgun Gothic", "Noto Sans KR" }, 18);
+            if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             var canvasObject = new GameObject("BEASTBOUND UI", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasObject.transform.SetParent(transform, false); canvas = canvasObject.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -57,12 +60,32 @@ namespace Beastbound.UI
             scaler.referenceResolution = new Vector2(1280, 720); scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             root = Box(canvasObject.transform, "Viewport", 0, 0, 1280, 720, Ink).rectTransform;
             root.anchorMin = root.anchorMax = new Vector2(.5f, .5f); root.pivot = new Vector2(.5f, .5f); root.anchoredPosition = Vector2.zero;
-            if (EventSystem.current == null)
-            {
-                var events = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
-                events.GetComponent<InputSystemUIInputModule>().AssignDefaultActions();
-            }
+            EnsureInputSystem();
             Draw();
+        }
+
+        private static void EnsureInputSystem()
+        {
+            var events = EventSystem.current;
+            if (events == null) events = new GameObject("BEASTBOUND EventSystem", typeof(EventSystem)).GetComponent<EventSystem>();
+            // Only one enabled input module on the active EventSystem. Legacy modules don't process the configured new input backend.
+            foreach (var oldModule in events.GetComponents<BaseInputModule>()) oldModule.enabled = false;
+            var module = events.GetComponent<InputSystemUIInputModule>();
+            if (module == null) module = events.gameObject.AddComponent<InputSystemUIInputModule>();
+            module.enabled = false;
+            module.AssignDefaultActions();
+            module.enabled = true;
+            events.enabled = true;
+            events.UpdateModules();
+        }
+
+        // Rebuild UI after the EventSystem finishes its press/release processing, rather than destroying the pressed button inside its callback.
+        private void QueueClick(Action action) { if (pendingClick == null) pendingClick = action; }
+        private void LateUpdate()
+        {
+            if (pendingClick == null) return;
+            var action = pendingClick; pendingClick = null;
+            action.Invoke();
         }
 
         private void Update()
@@ -98,7 +121,7 @@ namespace Beastbound.UI
             {
                 if (!portraitCenters.TryGetValue(fx.Target, out var center)) continue;
                 Color color = fx.Kind == FeedbackKind.Heal ? Green : fx.Kind == FeedbackKind.Shield ? new Color32(93, 196, 246, 255) : fx.Kind == FeedbackKind.Burn ? new Color32(250, 151, 70, 255) : Gold;
-                string value = fx.Kind == FeedbackKind.Heal ? $"+{fx.Amount} HP" : fx.Kind == FeedbackKind.Shield ? $"+{fx.Amount} SHIELD" : fx.Blocked > 0 && fx.Amount == 0 ? "BLOCKED" : $"-{fx.Amount}";
+                string value = fx.Kind == FeedbackKind.Heal ? $"+{fx.Amount} 회복" : fx.Kind == FeedbackKind.Shield ? $"+{fx.Amount} 보호막" : fx.Blocked > 0 && fx.Amount == 0 ? "방어" : $"-{fx.Amount}";
                 var text = Label(root, center.x - 96, center.y - 45, 192, 50, value, fx.Skill ? 36 : 29, color, true, TextAnchor.MiddleCenter);
                 text.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, .8f);
                 floatingLabels.Add((text, text.rectTransform.anchoredPosition, color));
@@ -163,7 +186,7 @@ namespace Beastbound.UI
         }
         private void BeginBattle()
         {
-            if (!expedition.Start(selectedRegion)) return;
+            if (!expedition.Start(selectedRegion)) { message = "탐험할 수 없습니다. 파티와 지역 해금 상태를 확인하세요."; Draw(); return; }
             page = Screen.Battle; selectedAction = BattleAction.Attack; nextEnemyAction = Time.unscaledTime + .6f; Draw();
         }
 
@@ -173,71 +196,73 @@ namespace Beastbound.UI
             battlePortraits.Clear(); restingPositions.Clear(); portraitCenters.Clear(); floatingLabels.Clear();
             Box(root, "Header", 0, 0, 1280, 76, new Color32(20, 32, 47, 255));
             Label(root, 28, 10, 520, 42, "BEASTBOUND", 34, Gold, true);
-            Label(root, 30, 46, 570, 23, "THE WILD CONTRACT  /  PROTOTYPE", 13, Muted);
-            Label(root, 820, 12, 430, 50, $"GOLD  {roster.gold}     SEALS  {roster.seals}     BOOK  {roster.owned.Count}/12", 20, Pale, true, TextAnchor.MiddleRight);
+            Label(root, 30, 46, 570, 23, "야수 계약자  /  개발 버전", 13, Muted);
+            Label(root, 790, 12, 460, 50, $"골드 {roster.gold}     포획 인장 {roster.seals}     도감 {roster.owned.Count}/12", 19, Pale, true, TextAnchor.MiddleRight);
             if (page == Screen.Camp) DrawCamp(); else if (page == Screen.Battle) DrawBattle(); else DrawResult();
         }
 
         private void DrawCamp()
         {
-            Label(root, 28, 86, 440, 36, "YOUR PARTY  /  SELECT SLOT", 22, Gold, true);
+            Label(root, 28, 86, 630, 36, "내 파티  /  슬롯 선택", 22, Gold, true);
             for (int i = 0; i < 3; i++)
             {
                 int slot = i; var creature = CreatureCatalog.Get(roster.party[i]);
                 var card = Box(root, "Party", 28 + i * 210, 128, 198, 138, i == selectedSlot ? new Color32(55, 66, 79, 255) : Panel);
+                ClickSurface(card, () => { selectedSlot = slot; Draw(); });
                 Portrait(card.transform, creature, 8, 7, 80, 83);
                 Label(card.transform, 92, 8, 102, 24, NameOf(creature), 17, Pale, true);
-                Label(card.transform, 92, 35, 103, 45, $"{creature.Element}\n{creature.Role}", 14, Tint(creature.Element));
-                Button(card.transform, 8, 99, 182, 30, i == selectedSlot ? "SELECTED" : $"SLOT {i + 1}", i == selectedSlot ? Gold : Muted, () => { selectedSlot = slot; Draw(); });
+                Label(card.transform, 92, 35, 103, 45, $"{ElementName(creature.Element)}\n{RoleName(creature.Role)}", 14, Tint(creature.Element));
+                Button(card.transform, 8, 99, 182, 30, i == selectedSlot ? "선택됨" : $"슬롯 {i + 1}", i == selectedSlot ? Gold : Muted, () => { selectedSlot = slot; Draw(); });
             }
-            Label(root, 28, 277, 635, 33, "CREATURE COLLECTION", 22, Gold, true);
+            Label(root, 28, 277, 635, 33, "몬스터 도감  /  보유 몬스터를 눌러 편성", 18, Gold, true);
             for (int i = 0; i < CreatureCatalog.All.Count; i++)
             {
                 var creature = CreatureCatalog.All[i]; bool owned = roster.Owns(creature.Id); int x = 28 + (i % 4) * 152, y = 316 + (i / 4) * 106;
                 var card = Box(root, "Collection", x, y, 145, 99, owned ? Panel : new Color32(24, 32, 42, 255));
+                Action equip = () => { if (!owned) { message = "아직 포획하지 않은 몬스터입니다."; Draw(); return; } if (!roster.SetPartySlot(selectedSlot, creature.Id)) { message = "편성할 수 없습니다."; Draw(); return; } Save(); message = $"{NameOf(creature)}을(를) 슬롯 {selectedSlot + 1}에 편성했습니다."; Draw(); };
+                ClickSurface(card, equip);
                 Portrait(card.transform, creature, 5, 6, 59, 59, owned);
                 Label(card.transform, 66, 6, 78, 22, NameOf(creature), 13, owned ? Pale : Muted, true);
-                Label(card.transform, 66, 26, 78, 35, $"{creature.Rarity}\n{creature.Element}", 11, Tint(creature.Element));
-                Button(card.transform, 5, 68, 135, 26, owned ? "EQUIP" : "LOCKED", owned ? Green : Muted,
-                    () => { if (!roster.SetPartySlot(selectedSlot, creature.Id)) return; Save(); message = $"{NameOf(creature)} equipped in slot {selectedSlot + 1}."; Draw(); }, owned);
+                Label(card.transform, 66, 26, 78, 35, $"{RarityName(creature.Rarity)}\n{ElementName(creature.Element)}", 13, Tint(creature.Element));
+                Button(card.transform, 5, 68, 135, 26, owned ? "편성하기" : "미보유", owned ? Green : Muted, equip);
             }
             var region = Box(root, "Region", 675, 94, 577, 535, Panel);
-            Label(region.transform, 20, 12, 520, 38, "EXPEDITION MAP", 25, Gold, true);
+            Label(region.transform, 20, 12, 520, 38, "탐험 지역", 25, Gold, true);
             for (int i = 0; i < Expedition.Encounters.Count; i++)
             {
                 int index = i; var encounter = Expedition.Encounters[i]; bool unlocked = i <= roster.unlockedRegion;
-                Button(region.transform, 20, 63 + i * 40, 330, 34, $"{i + 1:00}  {encounter.Name}{(unlocked ? "" : "  / LOCKED")}", i == selectedRegion ? Gold : unlocked ? Pale : Muted, () => { selectedRegion = index; Draw(); }, unlocked);
+                Button(region.transform, 20, 63 + i * 40, 330, 34, $"{i + 1:00}  {encounter.Name}{(unlocked ? "" : "  / 잠김")}", i == selectedRegion ? Gold : unlocked ? Pale : Muted, () => { if (unlocked) selectedRegion = index; else message = "이전 지역에서 승리하면 해금됩니다."; Draw(); });
             }
             var target = CreatureCatalog.Get(Expedition.Encounters[selectedRegion].TargetId);
             Portrait(region.transform, target, 355, 64, 182, 182);
             Label(region.transform, 355, 249, 210, 45, NameOf(target), 23, Pale, true, TextAnchor.MiddleCenter);
-            Label(region.transform, 355, 299, 210, 60, $"{target.Element} / {target.Rarity}\nReward: {Expedition.Encounters[selectedRegion].Reward} gold", 16, Muted, false, TextAnchor.MiddleCenter);
-            Button(region.transform, 20, 439, 537, 38, "BEGIN EXPEDITION", Gold, BeginBattle);
-            Button(region.transform, 20, 487, 537, 33, "BUY CAPTURE SEAL  /  35 GOLD", Green, () => { message = roster.BuySeal() ? "Capture seal purchased." : "Not enough gold."; Save(); Draw(); });
+            Label(region.transform, 355, 299, 210, 60, $"{ElementName(target.Element)} / {RarityName(target.Rarity)}\n보상: 골드 {Expedition.Encounters[selectedRegion].Reward}", 16, Muted, false, TextAnchor.MiddleCenter);
+            Button(region.transform, 20, 439, 537, 38, "탐험 시작", Gold, BeginBattle);
+            Button(region.transform, 20, 487, 537, 33, "포획 인장 구매  /  골드 35", Green, () => { message = roster.BuySeal() ? "포획 인장을 구매했습니다." : "골드가 부족합니다."; Save(); Draw(); });
             Label(root, 28, 650, 1224, 40, message, 17, Muted);
-            Label(root, 28, 693, 1224, 18, "LOCAL DEMO SAVE  /  SERVER LOGIN, ADS, DUMMY PAYMENT AND ANALYTICS PENDING", 12, Muted);
+            Label(root, 28, 693, 1224, 18, "로컬 저장 개발 버전  /  서버 로그인·광고·더미 결제·데이터 추적 연동 예정", 12, Muted);
         }
 
         private void DrawBattle()
         {
             var battle = expedition.Battle;
-            Label(root, 28, 84, 1224, 36, $"{Expedition.Encounters[expedition.Region].Name.ToUpperInvariant()}   /   ROUND {battle.Round}", 25, Gold, true, TextAnchor.MiddleCenter);
-            Label(root, 35, 127, 590, 30, "YOUR CONTRACTS", 19, Green, true);
-            Label(root, 656, 127, 590, 30, "WILD CREATURES", 19, Red, true, TextAnchor.MiddleRight);
+            Label(root, 28, 84, 1224, 36, $"{Expedition.Encounters[expedition.Region].Name}   /   제 {battle.Round} 라운드", 25, Gold, true, TextAnchor.MiddleCenter);
+            Label(root, 35, 127, 590, 30, "아군 몬스터", 19, Green, true);
+            Label(root, 656, 127, 590, 30, "야생 몬스터", 19, Red, true, TextAnchor.MiddleRight);
             for (int i = 0; i < battle.Allies.Count; i++) CombatCard(battle.Allies[i], 28 + i * 194, 165);
             for (int i = 0; i < battle.Enemies.Count; i++) CombatCard(battle.Enemies[i], 1058 - i * 194, 165);
-            Label(root, 28, 421, 1224, 40, animating || battle.Current == null ? "Resolving attack..." : $"{NameOf(battle.Current.Species)}'S TURN  /  {(battle.IsPlayerTurn ? "CHOOSE ACTION, THEN TARGET" : "ENEMY ACTING...")}", 22, Gold, true, TextAnchor.MiddleCenter);
+            Label(root, 28, 421, 1224, 40, animating || battle.Current == null ? "전투 연출 진행 중..." : $"{NameOf(battle.Current.Species)}의 턴  /  {(battle.IsPlayerTurn ? "공격 또는 스킬 선택 후 몬스터를 클릭하세요" : "적이 행동하고 있습니다...")}", 22, Gold, true, TextAnchor.MiddleCenter);
             if (battle.IsPlayerTurn && !animating)
             {
                 var actor = battle.Current;
                 if (actor.Cooldown > 0) selectedAction = BattleAction.Attack;
-                Button(root, 320, 465, 280, 46, selectedAction == BattleAction.Attack ? "ATTACK  [SELECTED]" : "ATTACK", Green, () => { selectedAction = BattleAction.Attack; Draw(); });
-                Button(root, 620, 465, 340, 46, actor.Cooldown > 0 ? $"SKILL  /  CD {actor.Cooldown}" : $"SKILL  /  {actor.Species.SkillEffect}{(selectedAction == BattleAction.Skill ? "  [SELECTED]" : "")}", Gold,
+                Button(root, 320, 465, 280, 46, selectedAction == BattleAction.Attack ? "일반 공격  [선택됨]" : "일반 공격", Green, () => { selectedAction = BattleAction.Attack; Draw(); });
+                Button(root, 620, 465, 340, 46, actor.Cooldown > 0 ? $"스킬  /  대기 {actor.Cooldown}턴" : $"{actor.Species.SkillName}  /  {SkillName(actor.Species.SkillEffect)}{(selectedAction == BattleAction.Skill ? "  [선택됨]" : "")}", Gold,
                     () => { selectedAction = BattleAction.Skill; Draw(); }, actor.Cooldown == 0);
             }
             var logPanel = Box(root, "Combat log", 28, 530, 1224, 165, Panel);
-            Label(logPanel.transform, 17, 7, 1185, 28, "BATTLE RECORD", 17, Gold, true);
-            var lines = battle.Log.Skip(Math.Max(0, battle.Log.Count - 5)).Select(line => EnglishLog(line));
+            Label(logPanel.transform, 17, 7, 1185, 28, "전투 기록", 17, Gold, true);
+            var lines = battle.Log.Skip(Math.Max(0, battle.Log.Count - 5));
             Label(logPanel.transform, 17, 38, 1185, 115, string.Join("\n", lines), 17, Pale, false, TextAnchor.UpperLeft);
         }
 
@@ -252,31 +277,32 @@ namespace Beastbound.UI
             Label(card.transform, 5, 138, 176, 26, NameOf(unit.Species), 18, Pale, true, TextAnchor.MiddleCenter);
             Box(card.transform, "hp background", 10, 167, 166, 10, Ink);
             if (unit.Hp > 0) Box(card.transform, "hp", 10, 167, 166f * unit.Hp / unit.MaxHp, 10, unit.IsAlly ? Green : Red);
-            Label(card.transform, 5, 181, 176, 28, $"HP {unit.Hp}/{unit.MaxHp}{(unit.Shield > 0 ? $" +{unit.Shield} S" : "")}", 13, Muted, false, TextAnchor.MiddleCenter);
+            Label(card.transform, 5, 181, 176, 28, $"체력 {unit.Hp}/{unit.MaxHp}{(unit.Shield > 0 ? $" 보호막 {unit.Shield}" : "")}", 13, Muted, false, TextAnchor.MiddleCenter);
             var actor = battle.Current;
             bool friendly = actor != null && selectedAction == BattleAction.Skill && battle.IsFriendlySkill(actor);
             bool targetable = !animating && battle.IsPlayerTurn && unit.Alive && (unit.IsAlly == friendly);
-            Button(card.transform, 8, 213, 170, 27, targetable ? "TARGET" : unit.Alive ? (unit.BurnTurns > 0 ? "BURN" : unit.SlowTurns > 0 ? "SLOWED" : unit.WeakTurns > 0 ? "WEAKENED" : "READY") : "DEFEATED", targetable ? Gold : Muted,
-                () => { if (!animating && battle.Act(selectedAction, unit)) { selectedAction = BattleAction.Attack; PlayTurnEffects(); } }, targetable);
+            Action target = () => { if (!animating && battle.Act(selectedAction, unit)) { selectedAction = BattleAction.Attack; PlayTurnEffects(); } };
+            if (targetable) ClickSurface(card, target);
+            Button(card.transform, 8, 213, 170, 27, targetable ? "대상 선택" : unit.Alive ? (unit.BurnTurns > 0 ? "화상" : unit.SlowTurns > 0 ? "감속" : unit.WeakTurns > 0 ? "약화" : "대기") : "전투 불능", targetable ? Gold : Muted, target, targetable);
         }
 
         private void DrawResult()
         {
             bool win = expedition.Battle.Result == BattleResult.Victory;
             var creature = CreatureCatalog.Get(expedition.CurrentEncounter.TargetId);
-            Label(root, 28, 90, 1224, 70, win ? "VICTORY" : "DEFEAT", 44, win ? Gold : Red, true, TextAnchor.MiddleCenter);
-            Label(root, 28, 159, 1224, 40, win ? $"+{expedition.CurrentEncounter.Reward} GOLD  /  NEXT REGION UNLOCKED" : "Return to camp and change your party strategy.", 20, Pale, true, TextAnchor.MiddleCenter);
+            Label(root, 28, 90, 1224, 70, win ? "승리" : "패배", 44, win ? Gold : Red, true, TextAnchor.MiddleCenter);
+            Label(root, 28, 159, 1224, 40, win ? $"골드 +{expedition.CurrentEncounter.Reward}  /  다음 지역 해금" : "캠프로 돌아가 파티와 전투 전략을 변경하세요.", 20, Pale, true, TextAnchor.MiddleCenter);
             if (win)
             {
                 Portrait(root, creature, 475, 205, 330, 260);
-                Label(root, 28, 466, 1224, 35, $"{NameOf(creature)}  /  {creature.Rarity}", 26, Gold, true, TextAnchor.MiddleCenter);
-                string status = roster.Owns(creature.Id) ? "ALREADY CONTRACTED" : $"CAPTURE CHANCE {expedition.CaptureChance}%  /  COST 1 SEAL";
+                Label(root, 28, 466, 1224, 35, $"{NameOf(creature)}  /  {RarityName(creature.Rarity)}", 26, Gold, true, TextAnchor.MiddleCenter);
+                string status = roster.Owns(creature.Id) ? "이미 계약한 몬스터입니다" : $"포획 확률 {expedition.CaptureChance}%  /  인장 1개 소모";
                 Label(root, 28, 503, 1224, 37, status, 18, Pale, false, TextAnchor.MiddleCenter);
-                Button(root, 325, 548, 305, 48, "ATTEMPT CAPTURE", Gold, () => { var result = expedition.Capture(); Save(); message = result == CaptureResult.Captured ? "CONTRACT FORGED! Creature added to collection." : result == CaptureResult.Failed ? "Capture failed. Next attempt gets +10% chance." : result.ToString(); Draw(); }, !roster.Owns(creature.Id) && roster.seals > 0);
-                Button(root, 650, 548, 305, 48, "BUY SEAL  /  35 GOLD", Green, () => { message = roster.BuySeal() ? "Seal purchased." : "Not enough gold."; Save(); Draw(); });
+                Button(root, 325, 548, 305, 48, "포획 시도", Gold, () => { var result = expedition.Capture(); Save(); message = CaptureMessage(result); Draw(); }, !roster.Owns(creature.Id) && roster.seals > 0);
+                Button(root, 650, 548, 305, 48, "인장 구매  /  골드 35", Green, () => { message = roster.BuySeal() ? "포획 인장을 구매했습니다." : "골드가 부족합니다."; Save(); Draw(); });
             }
             Label(root, 28, 610, 1224, 35, message, 19, Muted, false, TextAnchor.MiddleCenter);
-            Button(root, 470, 657, 340, 42, "RETURN TO CAMP", Pale, () => { page = Screen.Camp; selectedRegion = Mathf.Min(roster.unlockedRegion, expedition.Region + (win ? 1 : 0)); message = "Prepare your next expedition."; Draw(); });
+            Button(root, 470, 657, 340, 42, "캠프로 돌아가기", Pale, () => { page = Screen.Camp; selectedRegion = Mathf.Min(roster.unlockedRegion, expedition.Region + (win ? 1 : 0)); message = "다음 탐험을 준비하세요."; Draw(); });
         }
 
         private Image Portrait(Transform parent, CreatureDefinition creature, float x, float y, float w, float h, bool visible = true, bool flip = false)
@@ -291,13 +317,17 @@ namespace Beastbound.UI
             else
             {
                 Box(img.transform, "Element accent", 0, 0, w, 4, Tint(creature.Element));
-                Label(img.transform, 2, 4, w - 4, h - 9, visible ? creature.Element.ToString().ToUpperInvariant() + "\n" + creature.Rarity : "?", Mathf.Max(10, Mathf.RoundToInt(Mathf.Min(w, h) / 6)), visible ? Tint(creature.Element) : Muted, true, TextAnchor.MiddleCenter);
+                Label(img.transform, 2, 4, w - 4, h - 9, visible ? ElementName(creature.Element) + "\n" + RarityName(creature.Rarity) : "?", Mathf.Max(10, Mathf.RoundToInt(Mathf.Min(w, h) / 6)), visible ? Tint(creature.Element) : Muted, true, TextAnchor.MiddleCenter);
             }
             return img;
         }
 
-        private static string NameOf(CreatureDefinition species) => char.ToUpperInvariant(species.Id[0]) + species.Id.Substring(1);
-        private static string EnglishLog(string line) { foreach (var c in CreatureCatalog.All) line = line.Replace(c.Name, NameOf(c)); return line; }
+        private static string NameOf(CreatureDefinition species) => species.Name;
+        private static string ElementName(Element e) => e switch { Element.Fire => "불", Element.Water => "물", _ => "자연" };
+        private static string RarityName(Rarity r) => r switch { Rarity.Common => "일반", Rarity.Rare => "희귀", Rarity.Heroic => "영웅", _ => "전설" };
+        private static string RoleName(CombatRole r) => r switch { CombatRole.Striker => "공격형", CombatRole.Guardian => "방어형", CombatRole.Support => "지원형", _ => "제어형" };
+        private static string SkillName(SkillEffect e) => e switch { SkillEffect.Burn => "화상", SkillEffect.Shield => "보호막", SkillEffect.Heal => "회복", SkillEffect.Slow => "감속", SkillEffect.Weaken => "약화", SkillEffect.GroupDamage => "광역 피해", _ => "피해" };
+        private static string CaptureMessage(CaptureResult result) => result switch { CaptureResult.Captured => "계약 성공! 도감에 새 몬스터가 추가되었습니다.", CaptureResult.Failed => "포획 실패. 다음 시도 확률이 10%p 상승합니다.", CaptureResult.NoSeals => "포획 인장이 부족합니다.", CaptureResult.AlreadyOwned => "이미 보유한 몬스터입니다.", _ => "현재 포획할 수 없습니다." };
         private static Color Tint(Element e) => e == Element.Fire ? new Color32(248, 134, 88, 255) : e == Element.Water ? new Color32(99, 184, 240, 255) : new Color32(132, 207, 128, 255);
         private static RectTransform Rect(Transform parent, string name, float x, float y, float w, float h)
         {
@@ -314,8 +344,17 @@ namespace Beastbound.UI
         private void Button(Transform parent, float x, float y, float w, float h, string content, Color color, Action action, bool enabled = true)
         {
             var i = Box(parent, "Button", x, y, w, h, enabled ? color : new Color32(42, 53, 66, 255)); i.raycastTarget = true;
-            var b = i.gameObject.AddComponent<Button>(); b.targetGraphic = i; b.interactable = enabled; b.onClick.AddListener(() => action?.Invoke());
+            var b = i.gameObject.AddComponent<Button>(); b.targetGraphic = i; b.interactable = enabled; b.onClick.AddListener(() => QueueClick(action));
+            b.navigation = new Navigation { mode = Navigation.Mode.None };
             var t = Label(i.transform, 4, 1, w - 8, h - 2, content, Mathf.Clamp(Mathf.RoundToInt(h * .43f), 12, 19), enabled ? Ink : Muted, true, TextAnchor.MiddleCenter); t.resizeTextForBestFit = true; t.resizeTextMinSize = 10; t.resizeTextMaxSize = t.fontSize;
+        }
+        private void ClickSurface(Image i, Action action)
+        {
+            i.raycastTarget = true;
+            var button = i.gameObject.AddComponent<Button>(); button.targetGraphic = i;
+            button.transition = Selectable.Transition.None;
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
+            button.onClick.AddListener(() => QueueClick(action));
         }
     }
 }
