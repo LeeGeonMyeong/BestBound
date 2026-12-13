@@ -7,6 +7,19 @@ namespace Beastbound.Combat
 {
     public enum BattleResult { InProgress, Victory, Defeat }
     public enum BattleAction { Attack, Skill }
+    public enum FeedbackKind { Damage, Heal, Shield, Burn }
+
+    public readonly struct CombatFeedback
+    {
+        public Combatant Actor { get; }
+        public Combatant Target { get; }
+        public FeedbackKind Kind { get; }
+        public int Amount { get; }
+        public int Blocked { get; }
+        public bool Skill { get; }
+        public CombatFeedback(Combatant actor, Combatant target, FeedbackKind kind, int amount, int blocked = 0, bool skill = false)
+        { Actor = actor; Target = target; Kind = kind; Amount = amount; Blocked = blocked; Skill = skill; }
+    }
 
     public sealed class Combatant
     {
@@ -41,9 +54,11 @@ namespace Beastbound.Combat
         private readonly List<Combatant> queue = new List<Combatant>();
         private readonly Random random;
         private readonly List<string> log = new List<string>();
+        private readonly List<CombatFeedback> feedback = new List<CombatFeedback>();
         public IReadOnlyList<Combatant> Allies => allies;
         public IReadOnlyList<Combatant> Enemies => enemies;
         public IReadOnlyList<string> Log => log;
+        public IReadOnlyList<CombatFeedback> LastFeedback => feedback;
         public BattleResult Result { get; private set; }
         public int Round { get; private set; }
         public Combatant Current { get; private set; }
@@ -65,6 +80,7 @@ namespace Beastbound.Combat
         public bool Act(BattleAction action, Combatant target)
         {
             if (!IsPlayerTurn || !ValidTarget(Current, action, target)) return false;
+            feedback.Clear();
             Execute(Current, action, target);
             Advance();
             return true;
@@ -78,6 +94,7 @@ namespace Beastbound.Combat
             var targets = action == BattleAction.Skill && IsFriendlySkill(actor) ? enemies : allies;
             var target = targets.Where(x => x.Alive).OrderBy(x => (float)x.Hp / x.MaxHp).FirstOrDefault();
             if (!ValidTarget(actor, action, target)) return false;
+            feedback.Clear();
             Execute(actor, action, target); Advance(); return true;
         }
 
@@ -99,19 +116,21 @@ namespace Beastbound.Combat
             {
                 int amount = Math.Min(target.MaxHp - target.Hp, Math.Max(1, target.MaxHp * species.SkillPower / 100));
                 target.Hp += amount; AddLog($"{species.Name} heals {target.Species.Name} +{amount}");
+                feedback.Add(new CombatFeedback(actor, target, FeedbackKind.Heal, amount, skill: true));
             }
             else if (skill && species.SkillEffect == SkillEffect.Shield)
             {
                 int amount = Math.Max(1, target.MaxHp * species.SkillPower / 100);
                 target.Shield = Math.Max(target.Shield, amount); AddLog($"{species.Name} shields {target.Species.Name} +{amount}");
+                feedback.Add(new CombatFeedback(actor, target, FeedbackKind.Shield, amount, skill: true));
             }
             else if (skill && species.SkillEffect == SkillEffect.GroupDamage)
             {
-                foreach (var foe in (actor.IsAlly ? enemies : allies).Where(x => x.Alive).ToArray()) Damage(actor, foe, species.SkillPower);
+                foreach (var foe in (actor.IsAlly ? enemies : allies).Where(x => x.Alive).ToArray()) Damage(actor, foe, species.SkillPower, true);
             }
             else
             {
-                Damage(actor, target, skill ? species.SkillPower : 100);
+                Damage(actor, target, skill ? species.SkillPower : 100, skill);
                 if (skill && target.Alive)
                 {
                     if (species.SkillEffect == SkillEffect.Burn) target.BurnTurns = Math.Max(target.BurnTurns, 2);
@@ -125,7 +144,7 @@ namespace Beastbound.Combat
             CheckResult();
         }
 
-        private void Damage(Combatant actor, Combatant target, int power)
+        private void Damage(Combatant actor, Combatant target, int power, bool skill)
         {
             float multiplier = CreatureCatalog.ElementMultiplier(actor.Species.Element, target.Species.Element);
             float weakness = actor.WeakTurns > 0 ? .75f : 1f;
@@ -134,6 +153,7 @@ namespace Beastbound.Combat
             target.Shield -= blocked;
             int damage = Math.Min(target.Hp, amount - blocked);
             target.Hp -= damage;
+            feedback.Add(new CombatFeedback(actor, target, FeedbackKind.Damage, damage, blocked, skill));
             AddLog($"{actor.Species.Name} > {target.Species.Name}: {damage} DMG{(multiplier > 1f ? " ADV" : multiplier < 1f ? " RES" : "")}{(blocked > 0 ? $" ({blocked} blocked)" : "")}");
         }
 
@@ -154,6 +174,7 @@ namespace Beastbound.Combat
                 {
                     next.BurnTurns--; int damage = Math.Min(next.Hp, Math.Max(1, next.MaxHp / 12));
                     next.Hp -= damage; AddLog($"{next.Species.Name}: burn {damage}");
+                    feedback.Add(new CombatFeedback(next, next, FeedbackKind.Burn, damage));
                     CheckResult(); if (Result != BattleResult.InProgress) return;
                     if (!next.Alive) continue;
                 }

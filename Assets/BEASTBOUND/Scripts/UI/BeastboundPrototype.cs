@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Beastbound.Combat;
 using Beastbound.Core;
@@ -26,6 +27,14 @@ namespace Beastbound.UI
         private string message = "Select a party slot or begin an expedition.";
         private BattleAction selectedAction = BattleAction.Attack;
         private float nextEnemyAction;
+        private const float EffectDuration = .72f;
+        private bool animating;
+        private float effectStarted;
+        private CombatFeedback[] effects = Array.Empty<CombatFeedback>();
+        private readonly Dictionary<Combatant, Image> battlePortraits = new Dictionary<Combatant, Image>();
+        private readonly Dictionary<Combatant, Vector2> restingPositions = new Dictionary<Combatant, Vector2>();
+        private readonly Dictionary<Combatant, Vector2> portraitCenters = new Dictionary<Combatant, Vector2>();
+        private readonly List<(Text label, Vector2 start, Color color)> floatingLabels = new List<(Text, Vector2, Color)>();
         private enum Screen { Camp, Battle, Result }
         private Screen page;
 
@@ -60,11 +69,75 @@ namespace Beastbound.UI
         {
             if (page != Screen.Battle || expedition.Battle == null) return;
             var battle = expedition.Battle;
+            if (animating)
+            {
+                float progress = Mathf.Clamp01((Time.unscaledTime - effectStarted) / EffectDuration);
+                AnimateTurn(progress);
+                if (progress >= 1f)
+                {
+                    animating = false; effects = Array.Empty<CombatFeedback>();
+                    if (battle.Result != BattleResult.InProgress) FinishBattle();
+                    else { nextEnemyAction = Time.unscaledTime + .35f; Draw(); }
+                }
+                return;
+            }
+            AnimateIdle();
             if (battle.Result != BattleResult.InProgress) { FinishBattle(); return; }
             if (!battle.IsPlayerTurn && Time.unscaledTime >= nextEnemyAction)
             {
-                battle.EnemyAct(); nextEnemyAction = Time.unscaledTime + .55f;
-                if (battle.Result != BattleResult.InProgress) FinishBattle(); else Draw();
+                if (battle.EnemyAct()) PlayTurnEffects();
+            }
+        }
+
+        private void PlayTurnEffects()
+        {
+            effects = expedition.Battle.LastFeedback.ToArray();
+            animating = true; effectStarted = Time.unscaledTime;
+            Draw();
+            foreach (var fx in effects)
+            {
+                if (!portraitCenters.TryGetValue(fx.Target, out var center)) continue;
+                Color color = fx.Kind == FeedbackKind.Heal ? Green : fx.Kind == FeedbackKind.Shield ? new Color32(93, 196, 246, 255) : fx.Kind == FeedbackKind.Burn ? new Color32(250, 151, 70, 255) : Gold;
+                string value = fx.Kind == FeedbackKind.Heal ? $"+{fx.Amount} HP" : fx.Kind == FeedbackKind.Shield ? $"+{fx.Amount} SHIELD" : fx.Blocked > 0 && fx.Amount == 0 ? "BLOCKED" : $"-{fx.Amount}";
+                var text = Label(root, center.x - 96, center.y - 45, 192, 50, value, fx.Skill ? 36 : 29, color, true, TextAnchor.MiddleCenter);
+                text.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, .8f);
+                floatingLabels.Add((text, text.rectTransform.anchoredPosition, color));
+            }
+        }
+
+        private void AnimateIdle()
+        {
+            int index = 0;
+            foreach (var entry in battlePortraits)
+            {
+                if (!restingPositions.TryGetValue(entry.Key, out var position)) continue;
+                entry.Value.rectTransform.anchoredPosition = position + (entry.Key.Alive ? new Vector2(0, Mathf.Sin(Time.unscaledTime * 2.2f + index++ * 1.1f) * 3.5f) : Vector2.zero);
+            }
+        }
+
+        private void AnimateTurn(float progress)
+        {
+            foreach (var entry in battlePortraits)
+            {
+                var unit = entry.Key; var img = entry.Value; var rect = img.rectTransform;
+                if (!restingPositions.TryGetValue(unit, out var basePosition)) continue;
+                float direction = unit.IsAlly ? 1f : -1f;
+                var dealt = effects.Where(f => f.Actor == unit && f.Target != unit && f.Kind == FeedbackKind.Damage).ToArray();
+                var hits = effects.Where(f => f.Target == unit && (f.Kind == FeedbackKind.Damage || f.Kind == FeedbackKind.Burn)).ToArray();
+                float lunge = dealt.Length > 0 ? Mathf.Sin(Mathf.PI * Mathf.Clamp01(progress * 1.85f)) * 36f * direction : 0;
+                float hit = hits.Length > 0 && progress > .2f ? Mathf.Sin((progress - .2f) * 43f) * Mathf.Max(0, 1f - progress) * 9f : 0;
+                rect.anchoredPosition = basePosition + new Vector2(lunge + hit, 0);
+                if (hits.Length > 0 && progress > .2f && progress < .55f)
+                    img.color = Color.Lerp(Color.white, new Color32(255, 126, 104, 255), Mathf.Sin((progress - .2f) / .35f * Mathf.PI));
+                else img.color = Color.white;
+                if (!unit.Alive) img.color = new Color(.7f, .7f, .75f, Mathf.Lerp(1f, .22f, progress));
+                var heal = effects.Any(f => f.Target == unit && (f.Kind == FeedbackKind.Heal || f.Kind == FeedbackKind.Shield));
+                if (heal) img.color = Color.Lerp(Color.white, Green, Mathf.Sin(progress * Mathf.PI) * .35f);
+            }
+            foreach (var entry in floatingLabels)
+            {
+                entry.label.rectTransform.anchoredPosition = entry.start + new Vector2(0, 45f * progress);
+                var c = entry.color; c.a = progress < .15f ? progress / .15f : Mathf.Clamp01((1f - progress) / .3f); entry.label.color = c;
             }
         }
 
@@ -97,6 +170,7 @@ namespace Beastbound.UI
         private void Draw()
         {
             for (int i = root.childCount - 1; i >= 0; i--) { var child = root.GetChild(i); child.gameObject.SetActive(false); Destroy(child.gameObject); }
+            battlePortraits.Clear(); restingPositions.Clear(); portraitCenters.Clear(); floatingLabels.Clear();
             Box(root, "Header", 0, 0, 1280, 76, new Color32(20, 32, 47, 255));
             Label(root, 28, 10, 520, 42, "BEASTBOUND", 34, Gold, true);
             Label(root, 30, 46, 570, 23, "THE WILD CONTRACT  /  PROTOTYPE", 13, Muted);
@@ -152,8 +226,8 @@ namespace Beastbound.UI
             Label(root, 656, 127, 590, 30, "WILD CREATURES", 19, Red, true, TextAnchor.MiddleRight);
             for (int i = 0; i < battle.Allies.Count; i++) CombatCard(battle.Allies[i], 28 + i * 194, 165);
             for (int i = 0; i < battle.Enemies.Count; i++) CombatCard(battle.Enemies[i], 1058 - i * 194, 165);
-            Label(root, 28, 421, 1224, 40, battle.Current == null ? "Resolving..." : $"{NameOf(battle.Current.Species)}'S TURN  /  {(battle.IsPlayerTurn ? "CHOOSE ACTION, THEN TARGET" : "ENEMY ACTING...")}", 22, Gold, true, TextAnchor.MiddleCenter);
-            if (battle.IsPlayerTurn)
+            Label(root, 28, 421, 1224, 40, animating || battle.Current == null ? "Resolving attack..." : $"{NameOf(battle.Current.Species)}'S TURN  /  {(battle.IsPlayerTurn ? "CHOOSE ACTION, THEN TARGET" : "ENEMY ACTING...")}", 22, Gold, true, TextAnchor.MiddleCenter);
+            if (battle.IsPlayerTurn && !animating)
             {
                 var actor = battle.Current;
                 if (actor.Cooldown > 0) selectedAction = BattleAction.Attack;
@@ -171,16 +245,19 @@ namespace Beastbound.UI
         {
             var battle = expedition.Battle;
             var card = Box(root, "Combatant", x, y, 186, 248, battle.Current == unit ? new Color32(53, 73, 81, 255) : Panel);
-            Portrait(card.transform, unit.Species, 20, 8, 146, 130, unit.Alive);
+            var portrait = Portrait(card.transform, unit.Species, 7, 4, 172, 142, true, !unit.IsAlly);
+            if (!unit.Alive && !animating) portrait.color = new Color(.6f, .6f, .65f, .26f);
+            battlePortraits[unit] = portrait; restingPositions[unit] = portrait.rectTransform.anchoredPosition;
+            portraitCenters[unit] = new Vector2(x + 93, y + 77);
             Label(card.transform, 5, 138, 176, 26, NameOf(unit.Species), 18, Pale, true, TextAnchor.MiddleCenter);
             Box(card.transform, "hp background", 10, 167, 166, 10, Ink);
             if (unit.Hp > 0) Box(card.transform, "hp", 10, 167, 166f * unit.Hp / unit.MaxHp, 10, unit.IsAlly ? Green : Red);
             Label(card.transform, 5, 181, 176, 28, $"HP {unit.Hp}/{unit.MaxHp}{(unit.Shield > 0 ? $" +{unit.Shield} S" : "")}", 13, Muted, false, TextAnchor.MiddleCenter);
             var actor = battle.Current;
             bool friendly = actor != null && selectedAction == BattleAction.Skill && battle.IsFriendlySkill(actor);
-            bool targetable = battle.IsPlayerTurn && unit.Alive && (unit.IsAlly == friendly);
+            bool targetable = !animating && battle.IsPlayerTurn && unit.Alive && (unit.IsAlly == friendly);
             Button(card.transform, 8, 213, 170, 27, targetable ? "TARGET" : unit.Alive ? (unit.BurnTurns > 0 ? "BURN" : unit.SlowTurns > 0 ? "SLOWED" : unit.WeakTurns > 0 ? "WEAKENED" : "READY") : "DEFEATED", targetable ? Gold : Muted,
-                () => { if (battle.Act(selectedAction, unit)) { selectedAction = BattleAction.Attack; nextEnemyAction = Time.unscaledTime + .55f; if (battle.Result != BattleResult.InProgress) FinishBattle(); else Draw(); } }, targetable);
+                () => { if (!animating && battle.Act(selectedAction, unit)) { selectedAction = BattleAction.Attack; PlayTurnEffects(); } }, targetable);
         }
 
         private void DrawResult()
@@ -202,16 +279,21 @@ namespace Beastbound.UI
             Button(root, 470, 657, 340, 42, "RETURN TO CAMP", Pale, () => { page = Screen.Camp; selectedRegion = Mathf.Min(roster.unlockedRegion, expedition.Region + (win ? 1 : 0)); message = "Prepare your next expedition."; Draw(); });
         }
 
-        private void Portrait(Transform parent, CreatureDefinition creature, float x, float y, float w, float h, bool visible = true)
+        private Image Portrait(Transform parent, CreatureDefinition creature, float x, float y, float w, float h, bool visible = true, bool flip = false)
         {
             var img = Box(parent, "Portrait", x, y, w, h, new Color32(19, 31, 44, 255));
             var sprite = Resources.Load<Sprite>(creature.ArtKey);
-            if (sprite != null && visible) { img.sprite = sprite; img.color = Color.white; img.preserveAspect = true; }
+            if (sprite != null && visible)
+            {
+                img.sprite = sprite; img.color = Color.white; img.preserveAspect = true;
+                if (flip) { img.rectTransform.pivot = new Vector2(.5f, .5f); img.rectTransform.anchoredPosition = new Vector2(x + w / 2, -y - h / 2); img.rectTransform.localScale = new Vector3(-1, 1, 1); }
+            }
             else
             {
                 Box(img.transform, "Element accent", 0, 0, w, 4, Tint(creature.Element));
                 Label(img.transform, 2, 4, w - 4, h - 9, visible ? creature.Element.ToString().ToUpperInvariant() + "\n" + creature.Rarity : "?", Mathf.Max(10, Mathf.RoundToInt(Mathf.Min(w, h) / 6)), visible ? Tint(creature.Element) : Muted, true, TextAnchor.MiddleCenter);
             }
+            return img;
         }
 
         private static string NameOf(CreatureDefinition species) => char.ToUpperInvariant(species.Id[0]) + species.Id.Substring(1);
