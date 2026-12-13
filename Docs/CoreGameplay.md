@@ -30,4 +30,4 @@ Unity 6000.3.23f1에서 프로젝트를 열고 `Assets/Scenes/Bootstrap.unity`�
 - 데이터 추적: `Expedition.EventRecorded`에서 시작, 종료, 포획 성공/실패 이벤트 발생. 현재는 콘솔 로그만 출력하므로 실제 서버 기록 및 지표 집계는 별도 구현 필요.
 - Cloudflare WebGL 배포 및 실제 재접속·광고·결제·데이터 추적 검증은 이후 작업.
 
-현재 UI는 영문이며 승인된 12종 이미지는 개별 파일로 가져올 수 있을 때 `Assets/BEASTBOUND/Resources/Creatures/<species_id>.png`에 Sprite (2D and UI)로 넣으면 자동 표시된다. 현재는 속성별 대체 카드가 표시된다. 전투 밸런싱 수치는 초안으로 실제 플레이 테스트 후 변경 가능하다.
+현재 UI는 영문이며 승인된 12종 이미지는 `Assets/BEASTBOUND/Resources/Creatures/<species_id>.png`에 개별 1024×1024 투명 PNG로 배치했다. `CreatureSpriteImporter`가 Sprite 설정 및 하단 기준점을 적용한다. 일반 720px, 희귀 800px, 영웅 870px, 전설 936px의 최대 변 길이로 비율을 유지해 배치했고 모든 접지 기준선은 y=960px이다. 전투 UI는 적군을 좌우 반전하고 대기 부유, 공격 이동, 피격 흔들림·색 변화, 피해량 및 치유·방어막 표시, 쓰러짐 페이드 연출을 코드로 수행한다. 실제 Unity Play 및 WebGL 검증은 별도 필요하다. 전투 밸런싱 수치는 초안이다.
