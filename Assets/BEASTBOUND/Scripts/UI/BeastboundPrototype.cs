@@ -4,9 +4,11 @@ using System.Linq;
 using Beastbound.Combat;
 using Beastbound.Core;
 using Beastbound.Creatures;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
+using UnityEngine.TextCore.LowLevel;
 using UnityEngine.UI;
 
 namespace Beastbound.UI
@@ -20,7 +22,7 @@ namespace Beastbound.UI
             Green = new Color32(71, 185, 146, 255), Red = new Color32(215, 94, 90, 255);
         private Canvas canvas;
         private RectTransform root;
-        private Font font;
+        private TMP_FontAsset font;
         private PlayerRoster roster;
         private Expedition expedition;
         private int selectedSlot, selectedRegion;
@@ -35,7 +37,7 @@ namespace Beastbound.UI
         private readonly Dictionary<Combatant, Image> battlePortraits = new Dictionary<Combatant, Image>();
         private readonly Dictionary<Combatant, Vector2> restingPositions = new Dictionary<Combatant, Vector2>();
         private readonly Dictionary<Combatant, Vector2> portraitCenters = new Dictionary<Combatant, Vector2>();
-        private readonly List<(Text label, Vector2 start, Color color)> floatingLabels = new List<(Text, Vector2, Color)>();
+        private readonly List<(TMP_Text label, Vector2 start, Color color)> floatingLabels = new List<(TMP_Text, Vector2, Color)>();
         private enum Screen { Camp, Battle, Result }
         private Screen page;
 
@@ -50,14 +52,19 @@ namespace Beastbound.UI
         {
             roster = Load(); expedition = new Expedition(roster);
             expedition.EventRecorded += (kind, value) => Debug.Log($"BEASTBOUND EVENT {kind}: {value}");
-            font = Resources.Load<Font>("Fonts/NotoSansKR-Bold");
-            if (font == null) font = Font.CreateDynamicFontFromOSFont(new[] { "맑은 고딕", "Malgun Gothic", "Noto Sans KR" }, 18);
-            if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            var sourceFont = Resources.Load<Font>("Fonts/NotoSansKR-Bold");
+            if (sourceFont == null) sourceFont = Font.CreateDynamicFontFromOSFont(new[] { "맑은 고딕", "Malgun Gothic", "Noto Sans KR" }, 18);
+            if (sourceFont != null) font = TMP_FontAsset.CreateFontAsset(sourceFont, 90, 9, GlyphRenderMode.SDFAA, 2048, 2048, AtlasPopulationMode.Dynamic, true);
+            if (font == null) font = TMP_Settings.defaultFontAsset;
             var canvasObject = new GameObject("BEASTBOUND UI", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasObject.transform.SetParent(transform, false); canvas = canvasObject.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler = canvasObject.GetComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280, 720); scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+            // Cover the whole actual viewport, including letterbox areas on non-16:9 editor displays.
+            var backdrop = Box(canvasObject.transform, "Screen backdrop", 0, 0, 1280, 720, Ink).rectTransform;
+            backdrop.anchorMin = Vector2.zero; backdrop.anchorMax = Vector2.one; backdrop.offsetMin = backdrop.offsetMax = Vector2.zero;
+            if (Camera.main != null) { Camera.main.clearFlags = CameraClearFlags.SolidColor; Camera.main.backgroundColor = Ink; }
             root = Box(canvasObject.transform, "Viewport", 0, 0, 1280, 720, Ink).rectTransform;
             root.anchorMin = root.anchorMax = new Vector2(.5f, .5f); root.pivot = new Vector2(.5f, .5f); root.anchoredPosition = Vector2.zero;
             EnsureInputSystem();
@@ -123,7 +130,7 @@ namespace Beastbound.UI
                 Color color = fx.Kind == FeedbackKind.Heal ? Green : fx.Kind == FeedbackKind.Shield ? new Color32(93, 196, 246, 255) : fx.Kind == FeedbackKind.Burn ? new Color32(250, 151, 70, 255) : Gold;
                 string value = fx.Kind == FeedbackKind.Heal ? $"+{fx.Amount} 회복" : fx.Kind == FeedbackKind.Shield ? $"+{fx.Amount} 보호막" : fx.Blocked > 0 && fx.Amount == 0 ? "방어" : $"-{fx.Amount}";
                 var text = Label(root, center.x - 96, center.y - 45, 192, 50, value, fx.Skill ? 36 : 29, color, true, TextAnchor.MiddleCenter);
-                text.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, .8f);
+                text.outlineColor = new Color(0, 0, 0, .85f); text.outlineWidth = .15f;
                 floatingLabels.Add((text, text.rectTransform.anchoredPosition, color));
             }
         }
@@ -195,8 +202,8 @@ namespace Beastbound.UI
             for (int i = root.childCount - 1; i >= 0; i--) { var child = root.GetChild(i); child.gameObject.SetActive(false); Destroy(child.gameObject); }
             battlePortraits.Clear(); restingPositions.Clear(); portraitCenters.Clear(); floatingLabels.Clear();
             Box(root, "Header", 0, 0, 1280, 76, new Color32(20, 32, 47, 255));
-            Label(root, 28, 10, 520, 42, "BEASTBOUND", 34, Gold, true);
-            Label(root, 30, 46, 570, 23, "야수 계약자  /  개발 버전", 13, Muted);
+            Label(root, 28, 5, 520, 46, "BEASTBOUND", 34, Gold, true);
+            Label(root, 30, 48, 570, 23, "야수 계약자  /  개발 버전", 15, Muted);
             Label(root, 790, 12, 460, 50, $"골드 {roster.gold}     포획 인장 {roster.seals}     도감 {roster.owned.Count}/12", 19, Pale, true, TextAnchor.MiddleRight);
             if (page == Screen.Camp) DrawCamp(); else if (page == Screen.Battle) DrawBattle(); else DrawResult();
         }
@@ -222,8 +229,8 @@ namespace Beastbound.UI
                 Action equip = () => { if (!owned) { message = "아직 포획하지 않은 몬스터입니다."; Draw(); return; } if (!roster.SetPartySlot(selectedSlot, creature.Id)) { message = "편성할 수 없습니다."; Draw(); return; } Save(); message = $"{NameOf(creature)}을(를) 슬롯 {selectedSlot + 1}에 편성했습니다."; Draw(); };
                 ClickSurface(card, equip);
                 Portrait(card.transform, creature, 5, 6, 59, 59, owned);
-                Label(card.transform, 66, 6, 78, 22, NameOf(creature), 13, owned ? Pale : Muted, true);
-                Label(card.transform, 66, 26, 78, 35, $"{RarityName(creature.Rarity)}\n{ElementName(creature.Element)}", 13, Tint(creature.Element));
+                Label(card.transform, 66, 5, 78, 23, NameOf(creature), 15, owned ? Pale : Muted, true);
+                Label(card.transform, 66, 28, 78, 36, $"{RarityName(creature.Rarity)}\n{ElementName(creature.Element)}", 14, Tint(creature.Element));
                 Button(card.transform, 5, 68, 135, 26, owned ? "편성하기" : "미보유", owned ? Green : Muted, equip);
             }
             var region = Box(root, "Region", 675, 94, 577, 535, Panel);
@@ -336,17 +343,23 @@ namespace Beastbound.UI
         }
         private static Image Box(Transform parent, string name, float x, float y, float w, float h, Color color)
         { var i = Rect(parent, name, x, y, w, h).gameObject.AddComponent<Image>(); i.color = color; i.raycastTarget = false; return i; }
-        private Text Label(Transform parent, float x, float y, float w, float h, string content, int size, Color color, bool bold = false, TextAnchor align = TextAnchor.MiddleLeft)
+        private TMP_Text Label(Transform parent, float x, float y, float w, float h, string content, int size, Color color, bool bold = false, TextAnchor align = TextAnchor.MiddleLeft)
         {
-            var t = Rect(parent, "Text", x, y, w, h).gameObject.AddComponent<Text>(); t.font = font; t.text = content; t.fontSize = size;
-            t.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal; t.alignment = align; t.color = color; t.raycastTarget = false; t.horizontalOverflow = HorizontalWrapMode.Wrap; t.verticalOverflow = VerticalWrapMode.Truncate; return t;
+            var t = Rect(parent, "Text", x, y, w, h).gameObject.AddComponent<TextMeshProUGUI>();
+            t.font = font; t.text = content; t.fontSize = size; t.color = color; t.raycastTarget = false;
+            // The source font is already bold. Avoid synthetic bolding that crowds Korean glyph strokes.
+            t.fontStyle = FontStyles.Normal;
+            t.alignment = align switch { TextAnchor.MiddleCenter => TextAlignmentOptions.Center, TextAnchor.MiddleRight => TextAlignmentOptions.Right, TextAnchor.UpperLeft => TextAlignmentOptions.TopLeft, _ => TextAlignmentOptions.Left };
+            t.enableAutoSizing = true; t.fontSizeMin = Mathf.Max(10, size * .78f); t.fontSizeMax = size;
+            t.overflowMode = TextOverflowModes.Overflow;
+            return t;
         }
         private void Button(Transform parent, float x, float y, float w, float h, string content, Color color, Action action, bool enabled = true)
         {
             var i = Box(parent, "Button", x, y, w, h, enabled ? color : new Color32(42, 53, 66, 255)); i.raycastTarget = true;
             var b = i.gameObject.AddComponent<Button>(); b.targetGraphic = i; b.interactable = enabled; b.onClick.AddListener(() => QueueClick(action));
             b.navigation = new Navigation { mode = Navigation.Mode.None };
-            var t = Label(i.transform, 4, 1, w - 8, h - 2, content, Mathf.Clamp(Mathf.RoundToInt(h * .43f), 12, 19), enabled ? Ink : Muted, true, TextAnchor.MiddleCenter); t.resizeTextForBestFit = true; t.resizeTextMinSize = 10; t.resizeTextMaxSize = t.fontSize;
+            var t = Label(i.transform, 4, 1, w - 8, h - 2, content, Mathf.Clamp(Mathf.RoundToInt(h * .51f), 14, 21), enabled ? Ink : Muted, true, TextAnchor.MiddleCenter);
         }
         private void ClickSurface(Image i, Action action)
         {
