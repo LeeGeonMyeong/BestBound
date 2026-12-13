@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Beastbound.Creatures;
+
+namespace Beastbound.Combat
+{
+    public enum BattleResult { InProgress, Victory, Defeat }
+    public enum BattleAction { Attack, Skill }
+
+    public sealed class Combatant
+    {
+        public CreatureDefinition Species { get; }
+        public bool IsAlly { get; }
+        public int MaxHp { get; }
+        public int Attack { get; }
+        public int Defense { get; }
+        public int Hp { get; internal set; }
+        public int Shield { get; internal set; }
+        public int Cooldown { get; internal set; }
+        public int BurnTurns { get; internal set; }
+        public int SlowTurns { get; internal set; }
+        public int WeakTurns { get; internal set; }
+        public bool Alive => Hp > 0;
+        public int Speed => SlowTurns > 0 ? Math.Max(1, Species.Speed * 2 / 3) : Species.Speed;
+
+        internal Combatant(CreatureDefinition species, bool ally, float scale)
+        {
+            Species = species; IsAlly = ally;
+            MaxHp = Math.Max(1, (int)Math.Round(species.MaxHp * scale));
+            Attack = Math.Max(1, (int)Math.Round(species.Attack * scale));
+            Defense = Math.Max(1, (int)Math.Round(species.Defense * scale));
+            Hp = MaxHp;
+        }
+    }
+
+    /// <summary>Deterministic turn engine; UI and persistence are independent of combat logic.</summary>
+    public sealed class BattleSession
+    {
+        private readonly List<Combatant> allies, enemies;
+        private readonly List<Combatant> queue = new List<Combatant>();
+        private readonly Random random;
+        private readonly List<string> log = new List<string>();
+        public IReadOnlyList<Combatant> Allies => allies;
+        public IReadOnlyList<Combatant> Enemies => enemies;
+        public IReadOnlyList<string> Log => log;
+        public BattleResult Result { get; private set; }
+        public int Round { get; private set; }
+        public Combatant Current { get; private set; }
+        public bool IsPlayerTurn => Result == BattleResult.InProgress && Current != null && Current.IsAlly;
+
+        public BattleSession(IEnumerable<string> party, IEnumerable<string> opponents, float enemyScale = 1f, int? seed = null)
+        {
+            if (enemyScale <= 0) throw new ArgumentOutOfRangeException(nameof(enemyScale));
+            random = seed.HasValue ? new Random(seed.Value) : new Random();
+            allies = party.Select(id => new Combatant(CreatureCatalog.Get(id), true, 1f)).ToList();
+            enemies = opponents.Select(id => new Combatant(CreatureCatalog.Get(id), false, enemyScale)).ToList();
+            if (allies.Count != 3 || allies.Select(a => a.Species.Id).Distinct().Count() != 3 || enemies.Count < 1 || enemies.Count > 3)
+                throw new ArgumentException("Battle needs three unique allies and one to three enemies.");
+            Advance();
+        }
+
+        public bool IsFriendlySkill(Combatant actor) => actor.Species.SkillEffect == SkillEffect.Heal || actor.Species.SkillEffect == SkillEffect.Shield;
+
+        public bool Act(BattleAction action, Combatant target)
+        {
+            if (!IsPlayerTurn || !ValidTarget(Current, action, target)) return false;
+            Execute(Current, action, target);
+            Advance();
+            return true;
+        }
+
+        public bool EnemyAct()
+        {
+            if (Result != BattleResult.InProgress || Current == null || Current.IsAlly) return false;
+            var actor = Current;
+            var action = actor.Cooldown == 0 && random.NextDouble() < .65 ? BattleAction.Skill : BattleAction.Attack;
+            var targets = action == BattleAction.Skill && IsFriendlySkill(actor) ? enemies : allies;
+            var target = targets.Where(x => x.Alive).OrderBy(x => (float)x.Hp / x.MaxHp).FirstOrDefault();
+            if (!ValidTarget(actor, action, target)) return false;
+            Execute(actor, action, target); Advance(); return true;
+        }
+
+        private bool ValidTarget(Combatant actor, BattleAction action, Combatant target)
+        {
+            if (actor == null || target == null || !actor.Alive || !target.Alive || (!allies.Contains(target) && !enemies.Contains(target))) return false;
+            if (action != BattleAction.Attack && action != BattleAction.Skill) return false;
+            if (action == BattleAction.Skill && actor.Cooldown > 0) return false;
+            bool friendly = action == BattleAction.Skill && IsFriendlySkill(actor);
+            return target.IsAlly == (friendly ? actor.IsAlly : !actor.IsAlly);
+        }
+
+        private void Execute(Combatant actor, BattleAction action, Combatant target)
+        {
+            var species = actor.Species;
+            bool skill = action == BattleAction.Skill;
+            if (skill) actor.Cooldown = species.SkillCooldown + 1;
+            if (skill && species.SkillEffect == SkillEffect.Heal)
+            {
+                int amount = Math.Min(target.MaxHp - target.Hp, Math.Max(1, target.MaxHp * species.SkillPower / 100));
+                target.Hp += amount; AddLog($"{species.Name} heals {target.Species.Name} +{amount}");
+            }
+            else if (skill && species.SkillEffect == SkillEffect.Shield)
+            {
+                int amount = Math.Max(1, target.MaxHp * species.SkillPower / 100);
+                target.Shield = Math.Max(target.Shield, amount); AddLog($"{species.Name} shields {target.Species.Name} +{amount}");
+            }
+            else if (skill && species.SkillEffect == SkillEffect.GroupDamage)
+            {
+                foreach (var foe in (actor.IsAlly ? enemies : allies).Where(x => x.Alive).ToArray()) Damage(actor, foe, species.SkillPower);
+            }
+            else
+            {
+                Damage(actor, target, skill ? species.SkillPower : 100);
+                if (skill && target.Alive)
+                {
+                    if (species.SkillEffect == SkillEffect.Burn) target.BurnTurns = Math.Max(target.BurnTurns, 2);
+                    if (species.SkillEffect == SkillEffect.Slow) target.SlowTurns = Math.Max(target.SlowTurns, 2);
+                    if (species.SkillEffect == SkillEffect.Weaken) target.WeakTurns = Math.Max(target.WeakTurns, 2);
+                }
+            }
+            if (actor.WeakTurns > 0) actor.WeakTurns--;
+            if (actor.SlowTurns > 0) actor.SlowTurns--;
+            if (actor.Cooldown > 0) actor.Cooldown--;
+            CheckResult();
+        }
+
+        private void Damage(Combatant actor, Combatant target, int power)
+        {
+            float multiplier = CreatureCatalog.ElementMultiplier(actor.Species.Element, target.Species.Element);
+            float weakness = actor.WeakTurns > 0 ? .75f : 1f;
+            int amount = Math.Max(1, (int)Math.Round((actor.Attack * power / 100f * weakness - target.Defense * .35f) * multiplier));
+            int blocked = Math.Min(target.Shield, amount);
+            target.Shield -= blocked;
+            int damage = Math.Min(target.Hp, amount - blocked);
+            target.Hp -= damage;
+            AddLog($"{actor.Species.Name} > {target.Species.Name}: {damage} DMG{(multiplier > 1f ? " ADV" : multiplier < 1f ? " RES" : "")}{(blocked > 0 ? $" ({blocked} blocked)" : "")}");
+        }
+
+        private void Advance()
+        {
+            Current = null;
+            while (Result == BattleResult.InProgress)
+            {
+                CheckResult(); if (Result != BattleResult.InProgress) return;
+                if (queue.Count == 0)
+                {
+                    Round++;
+                    queue.AddRange(allies.Concat(enemies).Where(x => x.Alive).OrderByDescending(x => x.Speed));
+                }
+                var next = queue[0]; queue.RemoveAt(0);
+                if (!next.Alive) continue;
+                if (next.BurnTurns > 0)
+                {
+                    next.BurnTurns--; int damage = Math.Min(next.Hp, Math.Max(1, next.MaxHp / 12));
+                    next.Hp -= damage; AddLog($"{next.Species.Name}: burn {damage}");
+                    CheckResult(); if (Result != BattleResult.InProgress) return;
+                    if (!next.Alive) continue;
+                }
+                Current = next; return;
+            }
+        }
+
+        private void CheckResult()
+        {
+            if (!enemies.Any(x => x.Alive)) Result = BattleResult.Victory;
+            else if (!allies.Any(x => x.Alive)) Result = BattleResult.Defeat;
+            if (Result != BattleResult.InProgress) Current = null;
+        }
+
+        private void AddLog(string message) { log.Add(message); if (log.Count > 40) log.RemoveAt(0); }
+    }
+}
