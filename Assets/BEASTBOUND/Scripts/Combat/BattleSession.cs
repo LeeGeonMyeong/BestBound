@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Beastbound.Creatures;
+using Beastbound.Core;
 
 namespace Beastbound.Combat
 {
@@ -28,6 +29,8 @@ namespace Beastbound.Combat
         public int MaxHp { get; }
         public int Attack { get; }
         public int Defense { get; }
+        public int SpecialAttack { get; }
+        public int SpecialDefense { get; }
         public int Hp { get; internal set; }
         public int Shield { get; internal set; }
         public int Cooldown { get; internal set; }
@@ -37,14 +40,19 @@ namespace Beastbound.Combat
         public bool Alive => Hp > 0;
         public int Speed => SlowTurns > 0 ? Math.Max(1, Species.Speed * 2 / 3) : Species.Speed;
 
-        internal Combatant(CreatureDefinition species, bool ally, float scale)
+        internal Combatant(CreatureDefinition species, bool ally, float scale, OwnedCreature individual = null)
         {
             Species = species; IsAlly = ally;
-            MaxHp = Math.Max(1, (int)Math.Round(species.MaxHp * scale));
-            Attack = Math.Max(1, (int)Math.Round(species.Attack * scale));
-            Defense = Math.Max(1, (int)Math.Round(species.Defense * scale));
+            MaxHp = Adjust(species.MaxHp, scale, individual?.health ?? 5);
+            Attack = Adjust(species.Attack, scale, individual?.attack ?? 5);
+            Defense = Adjust(species.Defense, scale, individual?.defense ?? 5);
+            SpecialAttack = Adjust(species.Attack, scale, individual?.specialAttack ?? 5);
+            SpecialDefense = Adjust(species.Defense, scale, individual?.specialDefense ?? 5);
             Hp = MaxHp;
         }
+
+        private static int Adjust(int basis, float scale, int rating) =>
+            Math.Max(1, (int)Math.Round(basis * scale * (1f + (Math.Min(10, Math.Max(1, rating)) - 5) * .025f)));
     }
 
     /// <summary>Deterministic turn engine; UI and persistence are independent of combat logic.</summary>
@@ -65,13 +73,17 @@ namespace Beastbound.Combat
         public bool IsPlayerTurn => Result == BattleResult.InProgress && Current != null && Current.IsAlly;
 
         public BattleSession(IEnumerable<string> party, IEnumerable<string> opponents, float enemyScale = 1f, int? seed = null)
+            : this(party.Select(id => new OwnedCreature { id = id, speciesId = id }), opponents, enemyScale, seed) { }
+
+        public BattleSession(IEnumerable<OwnedCreature> party, IEnumerable<string> opponents, float enemyScale = 1f, int? seed = null)
         {
             if (enemyScale <= 0) throw new ArgumentOutOfRangeException(nameof(enemyScale));
             random = seed.HasValue ? new Random(seed.Value) : new Random();
-            allies = party.Select(id => new Combatant(CreatureCatalog.Get(id), true, 1f)).ToList();
+            var members = party.ToList();
+            allies = members.Select(member => new Combatant(CreatureCatalog.Get(member.speciesId), true, 1f, member)).ToList();
             enemies = opponents.Select(id => new Combatant(CreatureCatalog.Get(id), false, enemyScale)).ToList();
-            if (allies.Count != 3 || allies.Select(a => a.Species.Id).Distinct().Count() != 3 || enemies.Count < 1 || enemies.Count > 3)
-                throw new ArgumentException("Battle needs three unique allies and one to three enemies.");
+            if (allies.Count < 1 || allies.Count > 3 || members.Select(member => member.id).Distinct().Count() != allies.Count || enemies.Count < 1 || enemies.Count > 3)
+                throw new ArgumentException("Battle needs one to three unique allies and one to three enemies.");
             Advance();
         }
 
@@ -148,7 +160,9 @@ namespace Beastbound.Combat
         {
             float multiplier = CreatureCatalog.ElementMultiplier(actor.Species.Element, target.Species.Element);
             float weakness = actor.WeakTurns > 0 ? .75f : 1f;
-            int amount = Math.Max(1, (int)Math.Round((actor.Attack * power / 100f * weakness - target.Defense * .35f) * multiplier));
+            int attack = skill ? actor.SpecialAttack : actor.Attack;
+            int defense = skill ? target.SpecialDefense : target.Defense;
+            int amount = Math.Max(1, (int)Math.Round((attack * power / 100f * weakness - defense * .35f) * multiplier));
             int blocked = Math.Min(target.Shield, amount);
             target.Shield -= blocked;
             int damage = Math.Min(target.Hp, amount - blocked);
