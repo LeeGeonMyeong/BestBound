@@ -478,6 +478,7 @@ namespace Beastbound.UI
                 DrawCreatureConfirm(panel, modal == "fuse_creatures");
                 return;
             }
+            if (modal == "duel_code") { DrawCodePad(panel); return; }
             if (modal == "duel_forfeit")
             {
                 Label(panel, 40, 70, 620, 70, "기권할까요?", 40, Gold, true, TextAnchor.MiddleCenter);
@@ -539,7 +540,10 @@ namespace Beastbound.UI
 
         private void JoinDuel()
         {
-            if (duelCode.Length == DuelRoom.CodeLength) duel.Join(roster, duelCode);
+            if (duelCode.Length != DuelRoom.CodeLength) return;
+            if (modal == "duel_code") modal = null;
+            duel.Join(roster, duelCode);
+            Draw();
         }
 
         // Called every frame: typing the room code, and moving into the battle once the room is ready.
@@ -554,7 +558,7 @@ namespace Beastbound.UI
             }
             if (page != Screen.Duel) return;
             if (duel.State == DuelState.Playing && duel.Battle != null) { EnterDuelBattle(); return; }
-            if (keyboard != null && modal == null && duel.CanTypeCode)
+            if (keyboard != null && (modal == null || modal == "duel_code") && duel.CanTypeCode)
             {
                 if (keyboard.backspaceKey.wasPressedThisFrame && duelCode.Length > 0) { duelCode = duelCode.Substring(0, duelCode.Length - 1); duelCodeDirty = true; }
                 if ((keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame) && duelCode.Length == DuelRoom.CodeLength) JoinDuel();
@@ -562,9 +566,32 @@ namespace Beastbound.UI
             if (duelCodeDirty || duel.Revision != duelRevisionShown) { duelCodeDirty = false; duelRevisionShown = duel.Revision; Draw(); }
         }
 
+        private void OpenCodePad() { if (duel.CanTypeCode) { modal = "duel_code"; Draw(); } }
+
+        // On-screen keypad for phones and tablets. Same characters as the room codes (no I, O, 0, 1).
+        private void DrawCodePad(Transform panel)
+        {
+            Label(panel, 30, 14, 640, 30, "방 코드 입력", 22, Gold, true, TextAnchor.MiddleCenter);
+            for (int i = 0; i < DuelRoom.CodeLength; i++)
+            {
+                var cell = Box(panel, "Code cell", 175 + i * 72, 50, 62, 56, i == duelCode.Length ? new Color32(55, 73, 96, 255) : Ink);
+                Label(cell.transform, 0, 0, 62, 56, i < duelCode.Length ? duelCode[i].ToString() : "", 32, Gold, true, TextAnchor.MiddleCenter);
+            }
+            string keys = DuelRoom.CodeAlphabet;
+            for (int i = 0; i < keys.Length; i++)
+            {
+                char key = keys[i];
+                float x = 34 + (i % 8) * 80, y = 120 + (i / 8) * 58;
+                Button(panel, x, y, 72, 50, key.ToString(), Pale, () => { if (duelCode.Length < DuelRoom.CodeLength) { duelCode += key; Draw(); } }, duelCode.Length < DuelRoom.CodeLength);
+            }
+            Button(panel, 34, 370, 190, 56, "지우기", Muted, () => { if (duelCode.Length > 0) { duelCode = duelCode.Substring(0, duelCode.Length - 1); Draw(); } }, duelCode.Length > 0);
+            Button(panel, 244, 370, 212, 56, "참가하기", Green, JoinDuel, duelCode.Length == DuelRoom.CodeLength);
+            Button(panel, 476, 370, 190, 56, "닫기", Muted, () => { modal = null; Draw(); });
+        }
+
         private void OnDuelCodeText(char c)
         {
-            if (page != Screen.Duel || modal != null || !duel.CanTypeCode) return;
+            if (page != Screen.Duel || (modal != null && modal != "duel_code") || !duel.CanTypeCode) return;
             c = char.ToUpperInvariant(c);
             if (DuelRoom.CodeAlphabet.IndexOf(c) < 0 || duelCode.Length >= DuelRoom.CodeLength) return;
             duelCode += c; duelCodeDirty = true;
@@ -621,11 +648,12 @@ namespace Beastbound.UI
                 }
                 Button(room, 140, 118, 400, 58, "방 만들기", Gold, () => duel.Host(roster), roster.CanBattle);
 
-                Label(room, 20, 204, 640, 30, "친구의 방 코드 입력 (키보드로 입력, I·O·0·1은 쓰지 않음)", 16, Muted, false, TextAnchor.MiddleCenter);
+                Label(room, 20, 204, 640, 30, "친구의 방 코드 입력 · 칸을 눌러 입력하세요", 16, Muted, false, TextAnchor.MiddleCenter);
                 for (int i = 0; i < DuelRoom.CodeLength; i++)
                 {
                     var cell = Box(room, "Code cell", 160 + i * 74, 242, 64, 72, i == duelCode.Length ? new Color32(55, 73, 96, 255) : new Color32(16, 26, 39, 255));
                     Label(cell.transform, 0, 0, 64, 72, i < duelCode.Length ? duelCode[i].ToString() : "", 40, Gold, true, TextAnchor.MiddleCenter);
+                    ClickSurface(cell, OpenCodePad);
                 }
                 Button(room, 140, 334, 190, 46, "지우기", Muted, () => { duelCode = ""; Draw(); }, duelCode.Length > 0);
                 Button(room, 350, 334, 190, 46, "참가하기", Green, JoinDuel, duelCode.Length == DuelRoom.CodeLength);
