@@ -38,6 +38,8 @@ namespace Beastbound.Combat
         public int SlowTurns { get; internal set; }
         public int WeakTurns { get; internal set; }
         public bool Alive => Hp > 0;
+        // Fixed tie-break for equal speed. Both duel clients use the same order, whichever side they view from.
+        internal int Order { get; set; }
         public int Speed => SlowTurns > 0 ? Math.Max(1, Species.Speed * 2 / 3) : Species.Speed;
 
         internal Combatant(CreatureDefinition species, bool ally, float scale, OwnedCreature individual = null)
@@ -84,18 +86,66 @@ namespace Beastbound.Combat
             enemies = opponents.Select(id => new Combatant(CreatureCatalog.Get(id), false, enemyScale)).ToList();
             if (allies.Count < 1 || allies.Count > 3 || members.Select(member => member.id).Distinct().Count() != allies.Count || enemies.Count < 1 || enemies.Count > 3)
                 throw new ArgumentException("Battle needs one to three unique allies and one to three enemies.");
+            AssignOrder(0, allies.Count);
             Advance();
+        }
+
+        /// <summary>Player-versus-player battle. Both parties use their own individual stats at full health.
+        /// The host's units win speed ties on both clients, so the two screens play the same turns.</summary>
+        public BattleSession(IEnumerable<OwnedCreature> mine, IEnumerable<OwnedCreature> theirs, bool mineIsHost)
+        {
+            random = new Random(0);
+            var own = mine.ToList();
+            var other = theirs.ToList();
+            if (own.Count < 1 || own.Count > 3 || other.Count < 1 || other.Count > 3 ||
+                own.Select(member => member.id).Distinct().Count() != own.Count ||
+                other.Select(member => member.id).Distinct().Count() != other.Count)
+                throw new ArgumentException("Each duel party needs one to three unique creatures.");
+            allies = own.Select(member => new Combatant(CreatureCatalog.Get(member.speciesId), true, 1f, member)).ToList();
+            enemies = other.Select(member => new Combatant(CreatureCatalog.Get(member.speciesId), false, 1f, member)).ToList();
+            if (mineIsHost) AssignOrder(0, 10); else AssignOrder(10, 0);
+            Advance();
+        }
+
+        private void AssignOrder(int allyStart, int enemyStart)
+        {
+            for (int i = 0; i < allies.Count; i++) allies[i].Order = allyStart + i;
+            for (int i = 0; i < enemies.Count; i++) enemies[i].Order = enemyStart + i;
+        }
+
+        /// <summary>Same value on both duel clients when their battles agree.</summary>
+        public int StateChecksum()
+        {
+            unchecked
+            {
+                int hash = 17 * 31 + Round;
+                foreach (var unit in allies.Concat(enemies).OrderBy(x => x.Order))
+                {
+                    hash = hash * 31 + unit.Hp;
+                    hash = hash * 31 + unit.Shield;
+                    hash = hash * 31 + unit.Cooldown;
+                    hash = hash * 31 + unit.BurnTurns * 100 + unit.SlowTurns * 10 + unit.WeakTurns;
+                }
+                hash = hash * 31 + (Current == null ? -1 : Current.Order);
+                return hash;
+            }
+        }
+
+        /// <summary>Acts for whichever side owns the current turn. Used to replay an online opponent's move.</summary>
+        public bool ActCurrent(BattleAction action, Combatant target)
+        {
+            if (Result != BattleResult.InProgress || Current == null || !ValidTarget(Current, action, target)) return false;
+            feedback.Clear();
+            Execute(Current, action, target);
+            Advance();
+            return true;
         }
 
         public bool IsFriendlySkill(Combatant actor) => actor.Species.SkillEffect == SkillEffect.Heal || actor.Species.SkillEffect == SkillEffect.Shield;
 
         public bool Act(BattleAction action, Combatant target)
         {
-            if (!IsPlayerTurn || !ValidTarget(Current, action, target)) return false;
-            feedback.Clear();
-            Execute(Current, action, target);
-            Advance();
-            return true;
+            return IsPlayerTurn && ActCurrent(action, target);
         }
 
         public bool EnemyAct()
@@ -180,7 +230,7 @@ namespace Beastbound.Combat
                 if (queue.Count == 0)
                 {
                     Round++;
-                    queue.AddRange(allies.Concat(enemies).Where(x => x.Alive).OrderByDescending(x => x.Speed));
+                    queue.AddRange(allies.Concat(enemies).Where(x => x.Alive).OrderByDescending(x => x.Speed).ThenBy(x => x.Order));
                 }
                 var next = queue[0]; queue.RemoveAt(0);
                 if (!next.Alive) continue;

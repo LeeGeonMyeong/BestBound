@@ -62,7 +62,7 @@ namespace Beastbound.Core
         public int unlockedRegion;
         public string guestId;
         public string starterId;
-        public int battlesStarted, battlesEnded, defeats, interstitialViews, rewardedViews, purchases, captures;
+        public int battlesStarted, battlesEnded, defeats, interstitialViews, rewardedViews, purchases, captures, duelsPlayed, duelWins;
         [Serializable] public sealed class PlayEvent { public string type, value, utc; }
         public List<PlayEvent> events = new List<PlayEvent>();
 
@@ -79,6 +79,7 @@ namespace Beastbound.Core
                 case "ad_rewarded": rewardedViews++; break;
                 case "purchase": purchases++; break;
                 case "capture_success": captures++; break;
+                case "duel_end": duelsPlayed++; if (value == "win") duelWins++; break;
             }
         }
 

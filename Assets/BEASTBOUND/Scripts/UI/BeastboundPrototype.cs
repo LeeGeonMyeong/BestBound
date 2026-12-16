@@ -41,7 +41,7 @@ namespace Beastbound.UI
         private readonly Dictionary<Combatant, Vector2> restingPositions = new Dictionary<Combatant, Vector2>();
         private readonly Dictionary<Combatant, Vector2> portraitCenters = new Dictionary<Combatant, Vector2>();
         private readonly List<(TMP_Text label, Vector2 start, Color color)> floatingLabels = new List<(TMP_Text, Vector2, Color)>();
-        private enum Screen { Login, Starter, Main, Codex, Party, Expedition, Battle, Result }
+        private enum Screen { Login, Starter, Main, Codex, Party, Expedition, Battle, Result, Duel }
         private Screen page;
         private Screen partyReturn = Screen.Main;
         private string modal;
@@ -49,6 +49,16 @@ namespace Beastbound.UI
         private float adEnds;
         private Action adReward;
         private FirebaseGuest server;
+        // Online friendly match (room code). While inDuel, the battle screen shows duel.Battle instead of the expedition.
+        private DuelRoom duel;
+        private bool inDuel;
+        private string duelCode = "";
+        private bool duelCodeDirty;
+        private int duelRevisionShown = -1;
+        private UnityEngine.InputSystem.Keyboard typingKeyboard;
+        private BattleSession ActiveBattle => inDuel ? duel.Battle : expedition?.Battle;
+        private int BattleRegion => inDuel ? duel.Arena : expedition.Region;
+        private bool CanAct(BattleSession battle) => inDuel ? duel.IsMyTurn : battle.IsPlayerTurn;
         private bool loggingIn;
         private bool secondGuest;
         private string selectedStarter;
@@ -74,6 +84,7 @@ namespace Beastbound.UI
         private void Start()
         {
             server = gameObject.AddComponent<FirebaseGuest>();
+            duel = gameObject.AddComponent<DuelRoom>(); duel.Init(server);
             roster = Load(); BindExpedition();
             var sourceFont = Resources.Load<Font>("Fonts/NotoSansKR-Bold");
             if (sourceFont == null) sourceFont = Font.CreateDynamicFontFromOSFont(new[] { "맑은 고딕", "Malgun Gothic", "Noto Sans KR" }, 18);
@@ -134,7 +145,7 @@ namespace Beastbound.UI
 
         private void SelectMusic()
         {
-            int index = page == Screen.Battle ? expedition.Region + 1 : 0;
+            int index = page == Screen.Battle ? BattleRegion + 1 : 0;
             if (index == musicIndex) return;
             var clip = Resources.Load<AudioClip>($"Music/BGM_{index:00}");
             if (clip == null) return;
@@ -176,8 +187,9 @@ namespace Beastbound.UI
                 mapSelectionGlow.color = new Color(1f, .76f, .23f, pulse);
             }
             if (modal == "ad" && Time.unscaledTime >= adEnds) { var reward = adReward; adReward = null; modal = null; reward?.Invoke(); Draw(); }
-            if (page != Screen.Battle || expedition.Battle == null) return;
-            var battle = expedition.Battle;
+            UpdateDuelLobby();
+            if (page != Screen.Battle || ActiveBattle == null) return;
+            var battle = ActiveBattle;
             if (animating)
             {
                 float progress = Mathf.Clamp01((Time.unscaledTime - effectStarted) / effectDuration);
@@ -185,20 +197,27 @@ namespace Beastbound.UI
                 if (progress >= 1f)
                 {
                     animating = false; effects = Array.Empty<CombatFeedback>();
-                    if (battle.Result != BattleResult.InProgress) FinishBattle();
+                    if (BattleOver(battle)) FinishBattle();
                     else { nextEnemyAction = Time.unscaledTime + .35f; Draw(); }
                 }
                 return;
             }
             AnimateIdle();
-            if (battle.Result != BattleResult.InProgress) { FinishBattle(); return; }
-            if (battle.IsPlayerTurn && modal == null && UnityEngine.InputSystem.Keyboard.current != null)
+            if (BattleOver(battle)) { FinishBattle(); return; }
+            if (inDuel)
+            {
+                var step = duel.TakeRemoteMove();
+                if (step == DuelStep.Applied) { PlayTurnEffects(); return; }
+                if (step == DuelStep.Ended) { FinishBattle(); return; }
+                if (duel.Revision != duelRevisionShown && modal == null) { duelRevisionShown = duel.Revision; Draw(); }
+            }
+            if (CanAct(battle) && modal == null && UnityEngine.InputSystem.Keyboard.current != null)
             {
                 var keyboard = UnityEngine.InputSystem.Keyboard.current;
                 if (keyboard.digit1Key.wasPressedThisFrame || keyboard.numpad1Key.wasPressedThisFrame) QueueClick(() => SelectBattleAction(BattleAction.Attack));
                 if (keyboard.digit2Key.wasPressedThisFrame || keyboard.numpad2Key.wasPressedThisFrame) QueueClick(() => SelectBattleAction(BattleAction.Skill));
             }
-            if (!battle.IsPlayerTurn && Time.unscaledTime >= nextEnemyAction)
+            if (!inDuel && !battle.IsPlayerTurn && Time.unscaledTime >= nextEnemyAction)
             {
                 if (battle.EnemyAct()) PlayTurnEffects();
             }
@@ -228,7 +247,7 @@ namespace Beastbound.UI
 
         private void PlayTurnEffects()
         {
-            effects = expedition.Battle.LastFeedback.ToArray();
+            effects = ActiveBattle.LastFeedback.ToArray();
             var skill = effects.FirstOrDefault(effect => effect.Skill);
             effectDuration = skill.Skill ? 1.47f : .72f;
             effectImpact = skill.Skill ? .43f : .24f;
@@ -331,8 +350,17 @@ namespace Beastbound.UI
             expedition.EventRecorded += (kind, value) => { roster.Record(kind, value); if (kind == "game_over" && value == "Defeat") roster.Record("defeat", value); Debug.Log($"BEASTBOUND EVENT {kind}: {value}"); Save(); };
         }
         private void Save() { PlayerPrefs.SetString(secondGuest ? SaveKey + "_second" : SaveKey, JsonUtility.ToJson(roster)); PlayerPrefs.Save(); server?.Save(roster); }
+        private bool BattleOver(BattleSession battle) => battle.Result != BattleResult.InProgress || (inDuel && duel.State != DuelState.Playing);
+
         private void FinishBattle()
         {
+            if (inDuel)
+            {
+                // Friendly match: no rewards, ads or expedition progress. Damage only lasted for this match.
+                roster.Record("duel_end", duel.State == DuelState.Failed ? "error" : duel.Won ? "win" : "lose"); Save();
+                inDuel = false; modal = null; page = Screen.Duel; duelRevisionShown = duel.Revision; Draw();
+                return;
+            }
             expedition.Finish(); Save(); page = Screen.Result; message = "";
             if (roster.battlesEnded > 0 && roster.battlesEnded % 3 == 0) StartAd(false);
             Draw();
@@ -363,6 +391,7 @@ namespace Beastbound.UI
             else if (page == Screen.Party) DrawParty();
             else if (page == Screen.Expedition) DrawExpedition();
             else if (page == Screen.Battle) DrawBattle();
+            else if (page == Screen.Duel) DrawDuel();
             else DrawResult();
             if (modal != null) DrawModal();
         }
@@ -449,6 +478,14 @@ namespace Beastbound.UI
                 DrawCreatureConfirm(panel, modal == "fuse_creatures");
                 return;
             }
+            if (modal == "duel_forfeit")
+            {
+                Label(panel, 40, 70, 620, 70, "기권할까요?", 40, Gold, true, TextAnchor.MiddleCenter);
+                Label(panel, 40, 160, 620, 80, "이 친선전은 패배로 끝나고, 상대에게는 기권으로 표시됩니다.\n모험 진행도와 야수에는 영향이 없습니다.", 21, Pale, false, TextAnchor.MiddleCenter);
+                Button(panel, 140, 280, 420, 60, "기권하기", Red, () => { modal = null; duel.Forfeit(); FinishBattle(); });
+                Button(panel, 200, 365, 300, 50, "계속 싸우기", Muted, () => { modal = null; Draw(); });
+                return;
+            }
             if (modal == "ad")
             {
                 Label(panel, 40, 65, 620, 90, "더미 광고", 42, Gold, true, TextAnchor.MiddleCenter);
@@ -465,7 +502,7 @@ namespace Beastbound.UI
             }
             else if (modal == "stats")
             {
-                Label(panel, 45, 90, 610, 245, $"탐험 시작  {roster.battlesStarted}회      전투 종료  {roster.battlesEnded}회\n승리  {roster.victories}회      패배  {roster.defeats}회\n전면 광고  {roster.interstitialViews}회      보상형 광고  {roster.rewardedViews}회\n더미 구매  {roster.purchases}회      포획 성공  {roster.captures}회", 25, Pale, false, TextAnchor.MiddleCenter);
+                Label(panel, 45, 90, 610, 245, $"탐험 시작  {roster.battlesStarted}회      전투 종료  {roster.battlesEnded}회\n승리  {roster.victories}회      패배  {roster.defeats}회\n전면 광고  {roster.interstitialViews}회      보상형 광고  {roster.rewardedViews}회\n더미 구매  {roster.purchases}회      포획 성공  {roster.captures}회\n친선전  {roster.duelsPlayed}회      친선전 승리  {roster.duelWins}회", 25, Pale, false, TextAnchor.MiddleCenter);
             }
             else
             {
@@ -474,6 +511,128 @@ namespace Beastbound.UI
                 Button(panel, 140, 230, 420, 65, "가상 결제 확인", Gold, () => { if (roster.GrantDummyProduct(product)) { Save(); message = "더미 구매 완료! 상품이 지급되었습니다."; } modal = null; Draw(); });
             }
             Button(panel, 200, 365, 300, 50, "닫기 / 취소", Muted, () => { modal = null; Draw(); });
+        }
+
+        // ---------- Online friendly match (room code) ----------
+
+        private void OpenDuel()
+        {
+            if (!server.SignedIn) { message = "친선전은 서버에 게스트 로그인한 상태에서만 열 수 있습니다."; Draw(); return; }
+            if (duel.State == DuelState.Failed || (duel.State == DuelState.Finished && !duel.Busy)) duel.ResetRoom();
+            page = Screen.Duel; message = ""; duelRevisionShown = duel.Revision; Draw();
+        }
+
+        private void EnterDuelBattle()
+        {
+            inDuel = true; animating = false; effects = Array.Empty<CombatFeedback>();
+            selectedAction = BattleAction.Attack; modal = null; page = Screen.Battle;
+            duelRevisionShown = duel.Revision;
+            roster.Record("duel_start", duel.IsHost ? "host" : "guest"); Save();
+            Draw();
+        }
+
+        private void LeaveDuel()
+        {
+            if (duel.State == DuelState.Waiting || duel.State == DuelState.Creating) duel.CancelWaiting();
+            duelCode = ""; OpenMain();
+        }
+
+        private void JoinDuel()
+        {
+            if (duelCode.Length == DuelRoom.CodeLength) duel.Join(roster, duelCode);
+        }
+
+        // Called every frame: typing the room code, and moving into the battle once the room is ready.
+        private void UpdateDuelLobby()
+        {
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (keyboard != typingKeyboard)
+            {
+                if (typingKeyboard != null) typingKeyboard.onTextInput -= OnDuelCodeText;
+                typingKeyboard = keyboard;
+                if (typingKeyboard != null) typingKeyboard.onTextInput += OnDuelCodeText;
+            }
+            if (page != Screen.Duel) return;
+            if (duel.State == DuelState.Playing && duel.Battle != null) { EnterDuelBattle(); return; }
+            if (keyboard != null && modal == null && duel.CanTypeCode)
+            {
+                if (keyboard.backspaceKey.wasPressedThisFrame && duelCode.Length > 0) { duelCode = duelCode.Substring(0, duelCode.Length - 1); duelCodeDirty = true; }
+                if ((keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame) && duelCode.Length == DuelRoom.CodeLength) JoinDuel();
+            }
+            if (duelCodeDirty || duel.Revision != duelRevisionShown) { duelCodeDirty = false; duelRevisionShown = duel.Revision; Draw(); }
+        }
+
+        private void OnDuelCodeText(char c)
+        {
+            if (page != Screen.Duel || modal != null || !duel.CanTypeCode) return;
+            c = char.ToUpperInvariant(c);
+            if (DuelRoom.CodeAlphabet.IndexOf(c) < 0 || duelCode.Length >= DuelRoom.CodeLength) return;
+            duelCode += c; duelCodeDirty = true;
+        }
+
+        private void DrawDuel()
+        {
+            Label(root, 28, 86, 900, 40, "친선전  /  방 코드 대전", 28, Gold, true);
+            Button(root, 1090, 87, 162, 36, "메인으로", Pale, LeaveDuel, duel.State != DuelState.Joining);
+
+            // My party: the individuals (and their stats) that will fight.
+            var mine = Box(root, "Duel party", 28, 140, 520, 470, Panel).transform;
+            Label(mine, 22, 12, 476, 36, "출전 파티", 22, Gold, true);
+            Label(mine, 22, 46, 476, 26, "모험에서 포획한 개체와 초월 능력치 그대로 출전합니다.", 15, Muted);
+            for (int i = 0; i < 3; i++)
+            {
+                float y = 84 + i * 110;
+                var slot = Box(mine, "Duel slot", 22, y, 476, 100, new Color32(22, 34, 49, 255)).transform;
+                if (i < roster.party.Count && roster.FindIndividual(roster.party[i]) is OwnedCreature member && CreatureCatalog.TryGet(member.speciesId, out var species))
+                {
+                    Portrait(slot, species, 8, 5, 90, 90);
+                    Label(slot, 114, 6, 350, 32, $"{NameOf(species)}  ·  {ElementName(species.Element)} {RoleName(species.Role)}", 19, Pale, true);
+                    Label(slot, 114, 40, 350, 54, IndividualStats(member), 14, Muted, false, TextAnchor.UpperLeft);
+                }
+                else Label(slot, 10, 0, 456, 100, "빈 슬롯", 17, Muted, false, TextAnchor.MiddleCenter);
+            }
+            bool idle = duel.CanTypeCode;
+            Button(mine, 22, 418, 476, 40, "파티 편성 변경", Green, OpenParty, idle);
+
+            var room = Box(root, "Duel room", 572, 140, 680, 470, Panel).transform;
+            if (duel.State == DuelState.Waiting || duel.State == DuelState.Creating)
+            {
+                Label(room, 20, 30, 640, 34, duel.IsHost ? "내 방 코드" : "", 22, Muted, true, TextAnchor.MiddleCenter);
+                Label(room, 20, 80, 640, 120, string.IsNullOrEmpty(duel.Code) ? "..." : duel.Code, 96, Gold, true, TextAnchor.MiddleCenter);
+                Label(room, 20, 220, 640, 60, duel.Status, 19, Pale, false, TextAnchor.MiddleCenter);
+                Label(room, 20, 290, 640, 50, "친구가 '친선전 → 코드 입력'에 이 5자리를 넣으면 바로 시작됩니다.", 16, Muted, false, TextAnchor.MiddleCenter);
+                Button(room, 190, 370, 300, 52, "방 닫기", Red, () => { duel.CancelWaiting(); Draw(); });
+            }
+            else if (duel.State == DuelState.Joining)
+            {
+                Label(room, 20, 150, 640, 120, duel.Status, 26, Pale, true, TextAnchor.MiddleCenter);
+            }
+            else
+            {
+                if (duel.State == DuelState.Finished)
+                {
+                    Label(room, 20, 14, 640, 60, duel.Won ? "친선전 승리!" : "친선전 패배", 38, duel.Won ? Gold : Red, true, TextAnchor.MiddleCenter);
+                    Label(room, 20, 72, 640, 30, string.IsNullOrEmpty(duel.EndReason) ? $"방 {duel.Code}  ·  모험 진행도와 야수 체력에는 영향이 없습니다." : duel.EndReason, 16, Pale, false, TextAnchor.MiddleCenter);
+                }
+                else
+                {
+                    Label(room, 20, 14, 640, 40, "친구와 내 파티로 겨뤄 보세요", 24, Pale, true, TextAnchor.MiddleCenter);
+                    Label(room, 20, 56, 640, 46, "한 명이 방을 만들고, 친구가 방 코드로 들어오면 번갈아 기술과 대상을 고릅니다.", 15, Muted, false, TextAnchor.MiddleCenter);
+                }
+                Button(room, 140, 118, 400, 58, "방 만들기", Gold, () => duel.Host(roster), roster.CanBattle);
+
+                Label(room, 20, 204, 640, 30, "친구의 방 코드 입력 (키보드로 입력, I·O·0·1은 쓰지 않음)", 16, Muted, false, TextAnchor.MiddleCenter);
+                for (int i = 0; i < DuelRoom.CodeLength; i++)
+                {
+                    var cell = Box(room, "Code cell", 160 + i * 74, 242, 64, 72, i == duelCode.Length ? new Color32(55, 73, 96, 255) : new Color32(16, 26, 39, 255));
+                    Label(cell.transform, 0, 0, 64, 72, i < duelCode.Length ? duelCode[i].ToString() : "", 40, Gold, true, TextAnchor.MiddleCenter);
+                }
+                Button(room, 140, 334, 190, 46, "지우기", Muted, () => { duelCode = ""; Draw(); }, duelCode.Length > 0);
+                Button(room, 350, 334, 190, 46, "참가하기", Green, JoinDuel, duelCode.Length == DuelRoom.CodeLength);
+                string note = duel.State == DuelState.Failed ? duel.Status : duel.Busy ? "지난 대전 기록을 보내는 중..." : "";
+                Label(room, 20, 396, 640, 56, note, 17, duel.State == DuelState.Failed ? Red : Muted, false, TextAnchor.MiddleCenter);
+            }
+            Label(root, 28, 628, 1224, 30, server.Configured ? server.Status : "로컬 체험 계정", 14, Green);
         }
 
         private void OpenMain()
@@ -485,7 +644,7 @@ namespace Beastbound.UI
         private void OpenParty()
         {
             fusionBaseId = null;
-            partyReturn = page == Screen.Result || page == Screen.Expedition || page == Screen.Codex ? page : Screen.Main;
+            partyReturn = page == Screen.Result || page == Screen.Expedition || page == Screen.Codex || page == Screen.Duel ? page : Screen.Main;
             selectedSlot = roster.party.Count < 3 ? roster.party.Count : 0;
             selectedSlot = 0; inspectedId = roster.party.FirstOrDefault(); partyPage = Mathf.Max(0, roster.individuals.FindIndex(x => x.id == inspectedId)) / PartyPageSize; page = Screen.Party; message = "왼쪽 슬롯을 고른 뒤 아래에서 야수를 선택하세요."; Draw();
         }
@@ -517,7 +676,7 @@ namespace Beastbound.UI
 
             if (homePanel == null)
             {
-                homePanel = RoundedHudTexture(336, 472, 24, new Color32(16, 27, 43, 237), Gold, 1.5f);
+                homePanel = RoundedHudTexture(336, 532, 24, new Color32(16, 27, 43, 237), Gold, 1.5f);
                 homeButton = RoundedHudTexture(296, 56, 12, new Color32(32, 49, 71, 250), new Color32(64, 81, 104, 255), 1.5f);
                 homeAccent = RoundedHudTexture(296, 70, 12, new Color32(244, 193, 110, 255), new Color32(255, 231, 176, 255), 2f);
                 homePill = RoundedHudTexture(180, 42, 21, new Color32(16, 27, 43, 236), new Color32(145, 119, 84, 255), 1.5f);
@@ -532,7 +691,7 @@ namespace Beastbound.UI
             DrawHomeBalance(940, "포획 인장", roster.seals.ToString(), Green);
             DrawHomeBalance(1099, "도감", $"{roster.owned.Count}/{CreatureCatalog.All.Count}", Pale);
 
-            var menu = MapImage(root, "Camp menu", 912, 157, 336, 472, homePanel, Color.white).transform;
+            var menu = MapImage(root, "Camp menu", 912, 120, 336, 532, homePanel, Color.white).transform;
             int total = Expedition.Encounters.Count;
             int unlocked = Mathf.Clamp(roster.unlockedRegion + 1, 0, total);
             Label(menu, 29, 17, 278, 41, "계약자의 거점", 28, Pale, true);
@@ -547,6 +706,7 @@ namespace Beastbound.UI
             DrawHomeAction(menu, 265, "몬스터 도감", "", OpenCodex);
             DrawHomeAction(menu, 329, "계약자 상점", "", () => { modal = "shop"; Draw(); });
             DrawHomeAction(menu, 393, "플레이 기록", "", () => { modal = "stats"; Draw(); });
+            DrawHomeAction(menu, 457, "친선전", "온라인", OpenDuel);
 
             Label(root, 30, 582, 250, 22, "현재 파티", 15, Gold, true);
             for (int i = 0; i < 3; i++)
@@ -902,13 +1062,21 @@ namespace Beastbound.UI
 
         private void DrawBattle()
         {
-            var battle = expedition.Battle;
+            var battle = ActiveBattle;
             if (battle.Current != null && battle.Current.Cooldown > 0) selectedAction = BattleAction.Attack;
-            DrawBattleBackdrop(expedition.Region);
+            DrawBattleBackdrop(BattleRegion);
             var titleBar = Box(root, "Battle title", 28, 84, 1224, 43, new Color32(10,19,28,215));
-            Label(titleBar.transform, 15, 0, 320, 43, "계약 야수", 17, Green, true);
-            Label(titleBar.transform, 320, 0, 584, 43, $"{Expedition.Encounters[expedition.Region].Name}  ·  제 {battle.Round} 라운드", 23, Gold, true, TextAnchor.MiddleCenter);
-            Label(titleBar.transform, 904, 0, 305, 43, "야생 몬스터", 17, Red, true, TextAnchor.MiddleRight);
+            Label(titleBar.transform, 15, 0, 320, 43, inDuel ? "나의 파티" : "계약 야수", 17, Green, true);
+            string title = inDuel ? $"친선전 · 방 {duel.Code}  ·  제 {battle.Round} 라운드" : $"{Expedition.Encounters[expedition.Region].Name}  ·  제 {battle.Round} 라운드";
+            Label(titleBar.transform, 320, 0, 584, 43, title, 23, Gold, true, TextAnchor.MiddleCenter);
+            Label(titleBar.transform, 904, 0, 305, 43, inDuel ? "상대 계약자" : "야생 몬스터", 17, Red, true, TextAnchor.MiddleRight);
+            if (inDuel)
+            {
+                string turn = duel.Desynced ? duel.Status : battle.IsPlayerTurn ? (duel.IsMyTurn ? "내 차례입니다. 기술과 대상을 고르세요." : "내 수를 보내는 중...") : "상대가 기술을 고르는 중...";
+                var bar = Box(root, "Duel turn", 340, 134, 600, 32, new Color32(10,19,28,200));
+                Label(bar.transform, 10, 0, 580, 32, turn, 16, duel.Desynced ? Red : Pale, true, TextAnchor.MiddleCenter);
+                Button(root, 306, 662, 130, 36, "기권", Red, () => { modal = "duel_forfeit"; Draw(); }, !animating);
+            }
             // Rear fighters render before the foreground units so their art overlaps naturally.
             for (int n = 0; n < 3; n++)
             {
@@ -920,8 +1088,8 @@ namespace Beastbound.UI
 
         private void SelectBattleAction(BattleAction action)
         {
-            var battle = expedition.Battle;
-            if (page != Screen.Battle || battle == null || animating || !battle.IsPlayerTurn) return;
+            var battle = ActiveBattle;
+            if (page != Screen.Battle || battle == null || animating || !CanAct(battle)) return;
             if (action == BattleAction.Skill && battle.Current.Cooldown > 0) return;
             selectedAction = action; Draw();
         }
@@ -944,7 +1112,7 @@ namespace Beastbound.UI
             log.overflowMode = TextOverflowModes.Ellipsis;
             var panel = MapImage(root,"Compact action panel",803,603,455,96,compactPanelTexture,Color.white).transform;
             var actor = animating ? effects.FirstOrDefault().Actor ?? battle.Current : battle.Current;
-            bool ready = actor != null && battle.IsPlayerTurn && !animating;
+            bool ready = actor != null && CanAct(battle) && !animating;
             MapImage(panel,"Actor portrait frame",12,13,69,69,compactAvatarTexture,Color.white);
             if (actor != null) Portrait(panel, actor.Species,15,16,63,63);
             Label(panel,93,13,185,28,animating ? "전투 연출 중" : actor == null ? "전투 종료" : NameOf(actor.Species)+"의 턴",16,Gold,true);
@@ -1035,7 +1203,7 @@ namespace Beastbound.UI
 
         private void DrawFieldCombatant(Combatant unit, int index, int count)
         {
-            var battle = expedition.Battle; bool ally = unit.IsAlly;
+            var battle = ActiveBattle; bool ally = unit.IsAlly;
             float cx, foot, size;
             if (count == 1) { cx = ally ? 333 : 947; foot = 497; size = 319; }
             else if (count == 2) { cx = index == 0 ? (ally ? 185 : 1095) : (ally ? 405 : 875); foot = index == 0 ? 422 : 513; size = index == 0 ? 218 : 282; }
@@ -1043,7 +1211,7 @@ namespace Beastbound.UI
             float top = foot - size;
             var actor = battle.Current;
             bool friendly = actor != null && selectedAction == BattleAction.Skill && battle.IsFriendlySkill(actor);
-            bool targetable = !animating && battle.IsPlayerTurn && unit.Alive && unit.IsAlly == friendly;
+            bool targetable = !animating && CanAct(battle) && unit.Alive && unit.IsAlly == friendly;
             MapImage(root,"Creature ground shadow",cx-size*.37f,foot-22,size*.74f,42,battleShadowTexture,new Color(0,0,0,.72f));
             if ((targetable || battle.Current == unit) && unit.Alive) MapImage(root,"Target ground marker",cx-size*.42f,foot-30,size*.84f,50,battleRingTexture,targetable ? Gold : Green);
             var art = Portrait(root, unit.Species, cx-size*.5f, top, size, size, true, !ally);
@@ -1058,15 +1226,18 @@ namespace Beastbound.UI
             Label(root,cx-barW*.5f,hudY+42,barW,21,$"{unit.Hp}/{unit.MaxHp}{(unit.Shield>0?$" · 보호막 {unit.Shield}":"")}",12,Pale,false,TextAnchor.MiddleCenter);
             if (targetable)
             {
-                Action hit = () => { if (!animating && battle.Act(selectedAction,unit)) { selectedAction=BattleAction.Attack; PlayTurnEffects(); } };
+                Action hit = () => { if (!animating && PlayerAct(battle, unit)) { selectedAction=BattleAction.Attack; PlayTurnEffects(); } };
                 ClickSurface(art,hit); ClickSurface(hud,hit);
                 Button(root,cx-66,Mathf.Min(514,foot+2),132,28,"대상 선택",Gold,hit);
             }
         }
 
+        // In a duel the move is played locally and uploaded; otherwise it is a normal expedition turn.
+        private bool PlayerAct(BattleSession battle, Combatant unit) => inDuel ? duel.Submit(selectedAction, unit) : battle.Act(selectedAction, unit);
+
         private void CombatCard(Combatant unit, int x, int y)
         {
-            var battle = expedition.Battle;
+            var battle = ActiveBattle;
             var card = Box(root, "Combatant", x, y, 186, 248, battle.Current == unit ? new Color32(53, 73, 81, 255) : Panel);
             var portrait = Portrait(card.transform, unit.Species, 7, 4, 172, 142, true, !unit.IsAlly);
             if (!unit.Alive && !animating) portrait.color = new Color(.6f, .6f, .65f, .26f);
@@ -1078,8 +1249,8 @@ namespace Beastbound.UI
             Label(card.transform, 5, 181, 176, 28, $"체력 {unit.Hp}/{unit.MaxHp}{(unit.Shield > 0 ? $" 보호막 {unit.Shield}" : "")}", 13, Muted, false, TextAnchor.MiddleCenter);
             var actor = battle.Current;
             bool friendly = actor != null && selectedAction == BattleAction.Skill && battle.IsFriendlySkill(actor);
-            bool targetable = !animating && battle.IsPlayerTurn && unit.Alive && (unit.IsAlly == friendly);
-            Action target = () => { if (!animating && battle.Act(selectedAction, unit)) { selectedAction = BattleAction.Attack; PlayTurnEffects(); } };
+            bool targetable = !animating && CanAct(battle) && unit.Alive && (unit.IsAlly == friendly);
+            Action target = () => { if (!animating && PlayerAct(battle, unit)) { selectedAction = BattleAction.Attack; PlayTurnEffects(); } };
             if (targetable) ClickSurface(card, target);
             Button(card.transform, 8, 213, 170, 27, targetable ? "대상 선택" : unit.Alive ? (unit.BurnTurns > 0 ? "화상" : unit.SlowTurns > 0 ? "감속" : unit.WeakTurns > 0 ? "약화" : "대기") : "전투 불능", targetable ? Gold : Muted, target, targetable);
         }
