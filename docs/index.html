@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BEASTBOUND 랜딩페이지</title>
+<meta name="claude:search" content="BEASTBOUND 야수 계약자 게임 소개 랜딩페이지. 야생 야수와 턴제로 싸워 계약하고 3마리 파티를 키워 친구와 친선전을 하는 2D 몬스터 수집 RPG를 소개한다. 어두운 밤하늘 배경에 금색 포인트, 야수 12종 도감, 한 판의 흐름, 로드맵, 자주 묻는 질문, 플레이 버튼이 있다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&display=swap">
+<style>
+/* Night camp palette taken from the game: ink sky, panel blue, contract gold; element colours for fire, water, nature. */
+:root{color-scheme:dark;--bg:#0E1622;--bg2:#15213A;--panel:#1D2B3C;--ink:#EEF2F5;--soft:#AFC1D1;--gold:#F4C771;--fire:#F88658;--water:#63B8F0;--nature:#84CF80;--line:#2C3F5C}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;overflow-x:clip;word-break:keep-all}
+h1,h2,h3{font-family:'Black Han Sans','Noto Sans KR','Malgun Gothic',sans-serif;font-weight:400;line-height:1.1;margin:0}
+h2{font-size:clamp(32px,4.4vw,52px)}
+h3{font-size:22px}
+p{margin:0}
+img{max-width:100%;display:block}
+a{color:inherit}
+.band{min-height:100vh;padding:clamp(72px,9vh,120px) max(5vw,16px);display:flex;flex-direction:column;justify-content:center}
+.wrap{width:100%;max-width:1240px;margin:0 auto}
+.lead{font-size:17px;color:var(--soft);max-width:62ch;margin-top:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 28px;border-radius:999px;background:var(--gold);color:#1A1406;font-weight:700;font-size:17px;text-decoration:none;border:0;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink);border:2px solid var(--line)}
+.btn:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--water);outline-offset:3px}
+@media (min-width:900px) and (min-height:640px){html{scroll-snap-type:y proximity}.band{scroll-snap-align:start}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<style>
+#home{position:relative;padding:0;overflow:hidden;justify-content:flex-end}
+#home .art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:40% 60%}
+#home .shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(14,22,34,.95) 0%,rgba(14,22,34,.72) 42%,rgba(14,22,34,0) 72%),linear-gradient(0deg,rgba(14,22,34,.9) 0%,rgba(14,22,34,0) 40%)}
+#home .wrap{position:relative;padding:0 max(5vw,16px) clamp(96px,14vh,150px)}
+#home .name{font-family:'Black Han Sans',sans-serif;font-size:clamp(48px,8vw,104px);color:var(--gold);line-height:1;letter-spacing:.01em}
+#home .sub{font-size:clamp(18px,2vw,24px);font-weight:700;margin-top:8px}
+#home h1{font-size:clamp(32px,4.4vw,52px);margin-top:clamp(20px,4vh,40px);max-width:14ch}
+#home .lead{color:#D2DCE5}
+#home .row{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+@media(max-width:700px){#home .shade{background:linear-gradient(0deg,rgba(14,22,34,.97) 0%,rgba(14,22,34,.88) 52%,rgba(14,22,34,.2) 80%)}#home .tag{display:none}}
+#home .tag{position:absolute;right:max(5vw,16px);bottom:24px;font-size:13px;color:#C8D3DD;background:rgba(14,22,34,.6);padding:4px 10px;border-radius:6px}
+</style>
+<section class="band" id="home" data-label="첫 화면">
+<img class="art" src="images/cover.jpg" alt="저녁 노을 아래 캠프 모닥불 옆에 선 불꽃 여우 엠버팽, 물해파리 타이드핀, 새싹 거북 쏜혼">
+<div class="shade"></div>
+<div class="wrap">
+<p class="name">BEASTBOUND</p>
+<p class="sub">야수 계약자</p>
+<h1>이기면, 계약이 시작된다.</h1>
+<p class="lead">야생 야수를 턴제 전투로 쓰러뜨리고 계약해 나만의 3마리 파티를 키우는 2D 몬스터 수집 RPG. 키운 파티로 친구와 겨룰 수도 있습니다.</p>
+<div class="row"><a class="btn play" href="#flow">한 판의 흐름 보기</a><a class="btn ghost" href="#about">게임 소개</a></div>
+</div>
+<p class="tag">게임 캠프 화면 아트</p>
+</section>
+
+<style>
+#about{background:var(--bg2)}
+.keys{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.keys span{padding:8px 16px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-weight:700;font-size:15px}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:28px}
+.facts div{border-top:2px solid var(--gold);padding-top:10px}
+.facts b{display:block;font-size:15px;color:var(--gold)}
+.facts span{font-size:15px;color:var(--soft)}
+.dex{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-top:36px}
+.mon{background:var(--panel);border-radius:14px;padding:10px 8px 12px;text-align:center;border-bottom:4px solid var(--c)}
+.mon img{width:100%;aspect-ratio:1;object-fit:contain}
+.mon b{display:block;font-size:15px;margin-top:4px}
+.mon span{font-size:13px;color:var(--soft)}
+@media(max-width:860px){.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.dex{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+<section class="band" id="about" data-label="게임 소개">
+<div class="wrap">
+<h2>쓰러뜨린 야수가 내일의 동료가 된다</h2>
+<p class="lead">스타터 한 마리와 함께 12개 지역을 돌며 불·물·자연 세 속성의 야수 12종과 싸우고 계약합니다. 같은 종이라도 개체마다 능력치가 달라, 어떤 개체를 키울지가 곧 전략입니다.</p>
+<div class="keys"><span>턴제 전투</span><span>야수 계약</span><span>친구와 친선전</span></div>
+<div class="facts">
+<div><b>장르</b><span>2D 턴제 몬스터 수집 RPG</span></div>
+<div><b>화면</b><span>가로 1280×720</span></div>
+<div><b>플레이</b><span>웹 브라우저 · PC와 휴대폰</span></div>
+<div><b>저장</b><span>게스트 로그인으로 자동 저장</span></div>
+</div>
+<div class="dex" id="dex"></div>
+</div>
+</section>
+
+<style>
+#play .grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);margin-top:32px;align-items:start}
+#play figure{margin:0}
+#play figure img{border-radius:16px;border:1px solid var(--line);width:100%}
+#play figcaption{font-size:13px;color:var(--soft);margin-top:8px}
+.feats{display:flex;flex-direction:column;gap:22px}
+.feat h3{color:var(--gold)}
+.feat p{color:var(--soft);margin-top:6px;font-size:16px}
+.cycle{display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:700;font-size:15px;flex-wrap:wrap}
+.cycle i{font-style:normal;padding:4px 12px;border-radius:999px;color:#14110F}
+@media(max-width:860px){#play .grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="play" data-label="핵심 플레이">
+<div class="wrap">
+<h2>고르고, 노리고, 계약한다</h2>
+<div class="grid">
+<figure><img src="images/battle.jpg" alt="잿불 골짜기 전투 화면: 왼쪽에 엠버팽과 신더백, 오른쪽에 야생 신더백, 오른쪽 아래에 일반 공격과 스킬 버튼"><figcaption>전투 화면 시안 · 개발 중인 화면이라 실제와 조금 다를 수 있습니다</figcaption></figure>
+<div class="feats">
+<div class="feat"><h3>속도 순 턴제 전투</h3><p>빠른 야수부터 움직입니다. 내 차례에 일반 공격이나 스킬을 고르고 대상을 누르면 끝. 화상, 감속, 약화, 보호막, 회복, 광역 공격이 있습니다.</p>
+<p class="cycle"><i style="background:var(--fire)">불</i>›<i style="background:var(--nature)">자연</i>›<i style="background:var(--water)">물</i>›<i style="background:var(--fire)">불</i></p></div>
+<div class="feat"><h3>이기면 계약</h3><p>승리하면 포획 인장으로 야생 야수와 계약을 시도합니다. 실패할 때마다 다음 확률이 10%p씩 올라 최대 90%까지.</p></div>
+<div class="feat"><h3>개체와 초월</h3><p>공격·방어·체력·특수공격·특수방어가 개체마다 다릅니다. 같은 종을 합쳐 초월하면 가장 낮은 능력치가 오릅니다.</p></div>
+<div class="feat"><h3>방 코드 친선전</h3><p>한 명이 방을 만들고 친구가 5자리 코드로 들어오면, 각자 키운 3마리로 번갈아 겨룹니다.</p></div>
+</div>
+</div>
+</div>
+</section>
+
+<style>
+#flow{background:var(--bg2)}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:36px;counter-reset:s}
+.step{background:var(--panel);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.step img{aspect-ratio:16/9;object-fit:cover;width:100%}
+.step .t{padding:14px 16px 16px;display:flex;flex-direction:column;gap:8px;flex:1}
+.step b{font-size:17px}
+.step p{font-size:15px;color:var(--soft);flex:1}
+.meter{height:8px;border-radius:4px;background:#0E1622;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--gold)}
+.step small{font-size:13px;color:var(--soft)}
+.note{font-size:13px;color:var(--soft);margin-top:14px}
+.money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:22px}
+.money div{border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:15px;color:var(--soft)}
+.money b{display:block;color:var(--ink);font-size:16px}
+@media(max-width:960px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}.money{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.steps{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="flow" data-label="한 판의 흐름">
+<div class="wrap">
+<h2>한 판의 흐름</h2>
+<p class="lead">지역을 고르고, 싸우고, 이기면 계약합니다. 계약한 야수로 파티를 바꿔 다음 지역에 도전합니다.</p>
+<div class="steps" id="steps"></div>
+<p class="note">긴장도는 플레이 흐름을 보여 주려는 기획 점수입니다.</p>
+<div class="money">
+<div><b>전면 광고</b>판과 판 사이, 3판에 한 번만 짧게. 조작 중에는 뜨지 않습니다.</div>
+<div><b>보상형 광고</b>보고 싶을 때만. 포획 인장 1개를 받아 바로 다시 계약을 시도합니다.</div>
+<div><b>상점</b>포획 인장과 골드 꾸러미. 수업용 가상 결제라 실제 돈은 나가지 않습니다.</div>
+</div>
+</div>
+</section>
+
+<style>
+#road .cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:32px}
+#road .col{background:var(--panel);border-radius:16px;padding:22px 24px}
+#road .col b{display:block;font-size:13px;color:var(--gold);margin-bottom:6px}
+#road .col h3{font-size:22px}
+#road ul{margin:12px 0 0;padding-left:20px;color:var(--soft);font-size:15px}
+#road li+li{margin-top:6px}
+blockquote{margin:36px 0 0;padding:0 0 0 22px;border-left:4px solid var(--gold);font-size:clamp(19px,2vw,24px);font-weight:700;max-width:42ch}
+blockquote small{display:block;font-size:15px;font-weight:400;color:var(--soft);margin-top:8px}
+@media(max-width:860px){#road .cols{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="road" data-label="로드맵">
+<div class="wrap">
+<h2>지금까지, 그리고 다음</h2>
+<div class="cols">
+<div class="col"><b>지금 되는 것</b><h3>모험 한 바퀴</h3><ul><li>게스트 로그인, 다시 접속해도 같은 계정</li><li>12개 지역 탐험과 야수 12종 계약</li><li>개체 능력치와 초월</li></ul></div>
+<div class="col"><b>이번 업데이트</b><h3>친구와 함께</h3><ul><li>방 코드 온라인 친선전</li><li>야수마다 다른 전투 효과음 24종</li><li>휴대폰용 방 코드 키패드</li></ul></div>
+<div class="col"><b>다음 계획</b><h3>더 단단하게</h3><ul><li>전투 수치 밸런스 조정</li><li>친선전 중 연결이 끊겼을 때 처리</li><li>휴대폰 브라우저 최적화 · 일정 미정</li></ul></div>
+</div>
+<blockquote>“처음 계약한 한 마리가 끝까지 함께 싸우는 동료가 되는 순간을 만들고 싶었습니다.”<small>개발자 이건명</small></blockquote>
+</div>
+</section>
+
+<style>
+#faq .list{margin-top:28px;display:grid;gap:10px;max-width:860px}
+details{background:var(--panel);border-radius:14px;padding:0 20px}
+summary{cursor:pointer;min-height:56px;display:flex;align-items:center;font-weight:700;font-size:17px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:'+';margin-left:auto;color:var(--gold);font-size:24px}
+details[open] summary::after{content:'−'}
+details p{color:var(--soft);padding-bottom:18px;font-size:16px}
+</style>
+<section class="band" id="faq" data-label="자주 묻는 질문" style="background:var(--bg2)">
+<div class="wrap">
+<h2>자주 묻는 질문</h2>
+<div class="list">
+<details open><summary>어떤 게임인가요?</summary><p>야생 야수를 턴제 전투로 쓰러뜨리고 계약해 3마리 파티를 키우는 2D 몬스터 수집 RPG입니다.</p></details>
+<details><summary>어디서 할 수 있나요?</summary><p>웹 브라우저에서 바로 실행됩니다. PC와 휴대폰 모두 접속할 수 있습니다.</p></details>
+<details><summary>진행 상황은 저장되나요?</summary><p>게스트 로그인하면 골드, 인장, 계약한 야수, 진행도가 서버에 저장되고, 같은 브라우저로 다시 접속하면 그대로 이어집니다.</p></details>
+<details><summary>돈이 드나요?</summary><p>아니요. 상점과 광고는 수업용 가상 기능이라 실제 결제나 실제 광고가 없습니다. 광고를 보지 않아도 게임은 끝까지 진행됩니다.</p></details>
+<details><summary>친선전은 어떻게 하나요?</summary><p>캠프에서 친선전을 열고 방을 만들면 5자리 코드가 나옵니다. 친구가 그 코드를 입력하면 각자 편성한 3마리로 번갈아 기술과 대상을 고릅니다. 결과는 모험 진행에 영향을 주지 않습니다.</p></details>
+<details><summary>출시일이나 다른 플랫폼은 정해졌나요?</summary><p>아직 정해지지 않았습니다.</p></details>
+</div>
+</div>
+</section>
+
+<style>
+#start{position:relative;text-align:center;align-items:center;overflow:hidden;padding-bottom:clamp(120px,16vh,180px)}
+#start .trio{display:flex;justify-content:center;align-items:flex-end;gap:clamp(4px,2vw,24px);margin:28px auto 0;max-width:720px}
+#start .trio img{width:31%;max-width:220px;aspect-ratio:1;object-fit:contain}
+#start h2{max-width:16ch;margin:0 auto}
+#start .lead{margin:14px auto 0}
+#start .btn{margin-top:28px}
+#start .wait{font-size:13px;color:var(--soft);margin-top:12px}
+footer{border-top:1px solid var(--line);padding:20px max(5vw,16px) 96px;font-size:13px;color:var(--soft);text-align:center}
+</style>
+<section class="band" id="start" data-label="시작하기">
+<div class="wrap">
+<h2>첫 계약 상대를 고르세요</h2>
+<p class="lead">엠버팽, 타이드핀, 쏜혼 가운데 단 한 마리와 모험을 시작합니다.</p>
+<div class="trio"></div>
+<a class="btn play" href="#flow">한 판의 흐름 보기</a>
+<p class="wait" id="wait">플레이 주소는 배포 후 이 버튼에 연결됩니다.</p>
+</div>
+</section>
+<footer>BEASTBOUND 야수 계약자 · 2026-2 네트워크 프로그래밍 기말 프로젝트 · 개인 프로젝트</footer>
+
+<style>
+.dots{position:fixed;right:clamp(10px,2vw,28px);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:14px;z-index:5}
+.dots a{display:flex;align-items:center;justify-content:flex-end;gap:10px;text-decoration:none;min-height:24px}
+.dots span{font-size:13px;color:var(--ink);opacity:0;transition:opacity .2s;background:rgba(14,22,34,.8);padding:2px 8px;border-radius:6px}
+.dots i{width:10px;height:10px;border-radius:50%;border:2px solid var(--soft);flex:none}
+.dots a:hover span,.dots a.on span{opacity:1}
+.dots a.on i{background:var(--gold);border-color:var(--gold)}
+.fab{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:6;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+@media(max-width:899px){.dots{display:none}.fab{left:16px;right:16px;transform:none;bottom:max(14px,env(safe-area-inset-bottom,0px))}}
+</style>
+<nav class="dots" id="dots" aria-label="섹션 이동"></nav>
+<a class="btn fab play" href="#flow">한 판의 흐름 보기</a>
+
+<script>
+{
+  // 배포가 끝나면 Cloudflare 주소를 여기에 넣으세요. 예: 'https://beastbound.pages.dev'
+  const PLAY_URL = '';
+
+  const mons = [
+    ['emberfang','엠버팽','불','일반','fire'],['cinderback','신더백','불','희귀','fire'],['ashreaver','애시리버','불','영웅','fire'],['solvyr','솔비르','불','전설','fire'],
+    ['tidefin','타이드핀','물','일반','water'],['pearlwarden','펄워든','물','희귀','water'],['mistveil','미스트베일','물','영웅','water'],['thaloryx','탈로릭스','물','전설','water'],
+    ['thornhorn','쏜혼','자연','일반','nature'],['mossclaw','모스클로','자연','희귀','nature'],['bloomseer','블룸시어','자연','영웅','nature'],['verdrax','베르드락스','자연','전설','nature']
+  ];
+  document.getElementById('dex').innerHTML = mons.map(m =>
+    `<div class="mon" style="--c:var(--${m[4]})"><img src="images/${m[0]}.webp" alt="${m[1]}" loading="lazy"><b>${m[1]}</b><span>${m[2]} · ${m[3]}</span></div>`).join('');
+
+  document.querySelector('#start .trio').innerHTML = ['emberfang','tidefin','thornhorn'].map(id => {
+    const m = mons.find(x => x[0] === id);
+    return `<img src="images/${id}.webp" alt="${m[1]}">`;
+  }).join('');
+
+  const steps = [
+    ['region01','지역 선택','이긴 지역의 다음이 열립니다. 지역마다 속성과 등장 야수가 다릅니다.',2],
+    ['region05','턴제 전투','속도 순으로 번갈아 기술과 대상을 고릅니다. 상성이 승부를 가릅니다.',3],
+    ['region09','승리와 보상','골드를 얻고 다음 지역이 열립니다. 졌다면 캠프에서 파티를 바꿔 다시.',4],
+    ['region07','계약 시도','포획 인장을 써서 계약합니다. 실패할수록 다음 확률이 오릅니다.',5],
+    ['cover','파티 편성','새 동료를 3인 파티에 넣거나 같은 종끼리 초월해 다음 지역으로.',3]
+  ];
+  document.getElementById('steps').innerHTML = steps.map(s =>
+    `<div class="step"><img src="images/${s[0]}.jpg" alt="" loading="lazy"><div class="t"><b>${s[1]}</b><p>${s[2]}</p><div class="meter" role="img" aria-label="긴장도 ${s[3]}/5"><i style="width:${s[3]*20}%"></i></div><small>긴장도 ${s[3]}/5</small></div></div>`).join('');
+
+  if (PLAY_URL) {
+    for (const a of document.querySelectorAll('a.play')) { a.href = PLAY_URL; a.textContent = '지금 플레이'; a.target = '_blank'; a.rel = 'noopener'; }
+    document.getElementById('wait').textContent = '웹 브라우저에서 바로 실행됩니다. PC와 휴대폰 모두 가능합니다.';
+  }
+
+  const secs = [...document.querySelectorAll('section.band')];
+  const dots = document.getElementById('dots');
+  dots.innerHTML = secs.map(s => `<a href="#${s.id}" data-id="${s.id}"><span>${s.dataset.label}</span><i></i></a>`).join('');
+  const links = [...dots.querySelectorAll('a')];
+  const spy = new IntersectionObserver(entries => {
+    for (const e of entries) if (e.isIntersecting) links.forEach(a => a.classList.toggle('on', a.dataset.id === e.target.id));
+  }, { rootMargin: '-45% 0px -45% 0px' });
+  secs.forEach(s => spy.observe(s));
+}
+</script>
+</body>
+</html>
